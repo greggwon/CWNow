@@ -1,0 +1,133 @@
+# CWnow
+
+CWnow is a macOS app that turns the Morse code (CW) your radio receives into text, and sends the text you type as Morse code. It connects to the radio over USB for audio, tuning and keying.
+
+It is made for real signals: weak, fading, and sent by hand with uneven timing.
+
+> **Radio support:** only the **Yaesu FTX-1** has been tried with a real radio. The others in the list were built from the makers' documents and tested only against a simulated radio. See [Radios](#radios).
+
+## Before you start
+
+- **CWnow needs macOS 15 (Sequoia) or later.**
+- **Only the Yaesu FTX-1 has been tested.** Treat every other radio as an experiment: receive first, then send into a dummy load.
+- **On Yaesu radios, including the FTX-1, sending replaces what is in keyer memory 3.** It is not put back. Keep messages you want to save in another memory.
+- **Some radios have limits of their own.** See [Known limits](#known-limits).
+
+## What it does
+
+**Receiving**
+- Decodes every station it hears in the passband, up to 8, each in its own row with callsign, tone and speed.
+- Follows each sender's speed, from about 6 to 50 WPM.
+- Reads recent code again as more arrives, so the newest few words can still change. Text appears about a second after it was sent.
+
+**Sending**
+- Holds up to 10 messages, each with its own Send button.
+- **Speed:** CQ goes out at **Max wpm**. Anything else matches the station whose callsign is in the message, or the one heard last, up to Max wpm.
+- **Wait for turn:** if they are still sending when you press Send, the message waits until they stop, for up to 15 seconds. Press again to cancel.
+- **Stop** ends a message that is going out.
+
+**Logging and frequencies**
+- Click a callsign to log the contact. The comment is filled in with what was sent and received. If no callsign was recognised, the row shows **Log…** instead.
+- **Store** keeps a frequency, its mode and your messages in the sidebar. Click the entry to go back to them.
+
+## Reading the display
+
+| You see | It means |
+|---|---|
+| `CAPITALS` | Read with confidence |
+| `small letters` | Doubtful |
+| `W1ABC(?)` | A callsign that may be wrong |
+| `‖` | The station stopped sending there |
+| Red row | The message is being sent |
+| Orange row | The message is waiting for its turn |
+
+## Getting started with the FTX-1
+
+If you have a message in the radio's **keyer memory 3**, move it to another memory first. CWnow uses memory 3 to send.
+
+1. Connect the radio by USB, turn it on and choose a CW mode.
+2. Open `CWnow/CWnow.xcodeproj` in Xcode and press Run.
+3. Allow microphone access when macOS asks. That is how the app gets the radio's receive audio.
+4. The status line shows the frequency once it is connected.
+
+The app finds the FTX-1's ports by itself. See [radios/yaesu.md](radios/yaesu.md#ftx-1) for the radio's settings.
+
+## Using another radio
+
+1. Read your radio's page below and check its menu settings **before** you connect. On some radios, opening the port can key the transmitter.
+2. Choose **CWnow > Settings…**, then the radio, CAT port, audio input and CAT speed. The speed must match the radio's menu.
+3. Press **Use This Radio**.
+4. Receive only at first. Check that the frequency is right, that tuning works and that text appears.
+5. Before sending, connect a **dummy load** and set low power. Then turn on **Allow transmitting**, send something short, and try Stop. Keep a hand on the radio's power switch.
+
+## Radios
+
+"Send" means the radio has a CAT command that takes text and sends it as Morse code.
+
+| Maker | Receive, tune and send | Receive and tune only |
+|---|---|---|
+| [Yaesu](radios/yaesu.md) | **FTX-1 (tested)**, FT-710, FT-991A, FT-991, FT-891, FTDX10, FTDX101D/MP, FTDX3000 | |
+| [Icom](radios/icom.md) | IC-7300, IC-7300MK2, IC-705, IC-7610, IC-9700, IC-7100, IC-7600, IC-7850/7851 | IC-7200 |
+| [Xiegu](radios/xiegu.md) | | X6100, X6200, G90, X5105 |
+| [Kenwood](radios/kenwood.md) | TS-590S, TS-590SG, TS-890S, TS-990S, TS-480 | |
+| [Elecraft](radios/elecraft.md) | K3/K3S, K4, KX2/KX3 | |
+| [QRP Labs](radios/qrp-labs.md) | QMX | |
+
+FlexRadio (over the network) and radios run through Hamlib's `rigctld` were looked into but not built.
+
+### True for every radio except the FTX-1
+
+- **Transmitting is off** until you turn on **Allow transmitting**.
+- **You choose** the CAT port and audio input yourself.
+- **The radio is checked** when it connects, so commands do not go to the wrong model. A few models give the same answer; their pages say which.
+- **No transmit-on command is used.** In CW it held a steady carrier on the FTX-1. Text goes to the radio's own keyer instead.
+- **Break-in** is turned on before sending if it is off, where the radio allows it. It is left on.
+- **Keyer speed** is put back after each message.
+- **Power and SWR are not shown.** Watch the radio's meters.
+- **CW pitch:** Yaesu radios are asked for it. For the others the app assumes 650 Hz and listens 250 Hz to either side.
+- **Serial format** is 8 data bits, no parity, 1 stop bit.
+
+## Known limits
+
+| Radio | Limit | What to do |
+|---|---|---|
+| All Yaesu | Sending replaces keyer memory 3 | Keep your own messages in another memory |
+| Yaesu FT-991A, FT-991, FT-891, FTDX10, FTDX101, FTDX3000 | Stop takes effect after the piece being sent, about 8 characters | Keep messages short |
+| All Kenwood | 4800 baud does not work: the radio expects 2 stop bits and the app uses 1 | Use 9600 or faster, in the radio and in the app |
+| Icom IC-9700 | The 1.2 GHz band cannot be tuned from the app | Tune it at the radio. Reading the frequency and receiving there have not been tested |
+| Icom IC-7600 | Sending needs firmware 1.11 or later | Update the radio's firmware |
+| Icom IC-7200, all Xiegu | No command for sending text was found | Receive and tune only |
+| Elecraft K4, KX2/KX3 and QRP Labs QMX | The app cannot turn break-in on | Turn it on at the radio |
+| All except the FTX-1 | Power and SWR are not shown | Watch the radio's meters |
+
+## Files the app keeps
+
+The last two hours of receive audio and a log of what was decoded and sent are kept in:
+
+    ~/Library/Containers/org.wonderly.ham.CWnow/Data/Library/Application Support/Recordings
+
+Times are in UTC. They are there for checking doubtful copy afterwards.
+
+## Controlling the radio from other programs
+
+Only one program can hold the CAT port, so CWnow passes commands on. Programs on the same Mac can connect to `127.0.0.1`, port `4540`:
+
+    printf 'FA;' | nc -w 1 127.0.0.1 4540
+
+Commands that would transmit are refused. With radios other than the FTX-1, only the frequency, mode and identity can be read, and Icom and Xiegu radios are not available this way.
+
+## Source code
+
+| Folder | Contents |
+|---|---|
+| `CWnow/` | The app: windows, log and stored frequencies |
+| `FTX1Kit/Sources/MorseKit` | The Morse decoder |
+| `FTX1Kit/Sources/FTX1Kit` | Radio control, audio and recording |
+| `FTX1Kit/Sources/ftx1-tool` | Command-line tool for testing |
+| `FTX1Kit/Tests` | Tests, including some off-air recordings |
+
+Run the tests with:
+
+    cd FTX1Kit && swift test
+
+To add a radio, start with `RadioModel` in `Transceiver.swift`. A radio that uses one of the existing command languages mostly needs a new entry there; the commands themselves are in `CATRadio.swift`.
