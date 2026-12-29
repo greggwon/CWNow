@@ -42,7 +42,7 @@ struct CWnowApp: App {
         }
         .modelContainer(sharedModelContainer)
         Settings {
-            RadioSettings()
+            SettingsTabs()
         }
     }
 }

@@ -22,8 +22,18 @@ It is made for real signals: weak, fading, and sent by hand with uneven timing.
 
 **Sending**
 - Holds up to 10 messages, each with its own Send button.
+- **`<call>` and `<rst>`** in a message are filled in when you send it: the callsign of the station that sent last, and a report on its last over. What will be sent is shown beside the message. To answer another station, click the number of its row.
+- **`<mycall>`, `<name>`, `<qth>`, `<rig>`, `<antenna>` and `<powerout>`** are your own details. Enter them once under **CWnow > Settings… > My Station**. With an FTX-1, leave the power empty to send what the radio is set to.
+- **`<num>`** is the number in the **QSO#** box, for contests that count contacts. Type it or use the arrows. It is kept between launches. **`<+num>`** sends the same number, and the box then goes up by one once the whole message is sent.
+- **`<lastnum>`** is the number you sent last, to repeat it when they ask `NR?`.
+- **`<state>` and `<zone>`** are your state and CQ zone, also from **My Station**.
+- **CW Event:** choose a contest or event, then **Set TX Prompts** replaces the messages with the usual ones for it. Choose **None** to get your own messages back. When CWnow hears an event being called, it shows its name with a **Use** button.
+- **`<time>`** is the hour when the message goes out, such as `15UTC`.
+- **Add Message** puts a ready-made message, such as a CQ, a first over or a goodbye, in the first empty row. It never replaces one of yours.
+- **Not in CW mode?** Send changes the radio to CW-L from LSB, or CW-U from any other mode. From SSB it also tunes to the frequency of the station you are answering. The radio stays in CW afterwards.
 - **Speed:** CQ goes out at **Max wpm**. Anything else matches the station whose callsign is in the message, or the one heard last, up to Max wpm.
 - **Wait for turn:** if they are still sending when you press Send, the message waits until they stop, for up to 15 seconds. Press again to cancel.
+- **Type to Send:** sends words as you type them, without waiting for a turn. With **Space**, each word goes out at the space after it. With **Return**, everything typed goes out at once. Words leave the box as they are sent. Pasted text always waits for Return. Esc stops and empties the box.
 - **Stop** ends a message that is going out.
 
 **Logging and frequencies**

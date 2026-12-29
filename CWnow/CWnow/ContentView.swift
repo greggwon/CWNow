@@ -55,25 +55,38 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
 //    @State var toSend: String = ""
     @State private var receiver = CWReceiver.shared
     @State private var recvSelection: TextSelection?
+    @State private var lastTXStation: String = ""
+
     var body: some View {
         NavigationSplitView {
             content()
         } detail: {
             TabView {
                 VStack(alignment: .leading, spacing:4) {
-                    TXView()
+                    TXView(cntr: $receiver.contactNumber)
                         .padding(6)
                         .background(Gradient(colors: [.red.opacity(0.2),.blue.opacity(0.05)]))
                         .overlay {
                             RoundedRectangle(cornerRadius: 10)
                                 .stroke(.primary, lineWidth: 1)
                         }
-                    DecoderView(recvSelection: $recvSelection)
-                        .padding(6)
-                        .cornerRadius(6)
-                        .background(Gradient(colors: [.blue.opacity(0.3), .green.opacity(0.15)]))
-                        .cornerRadius(6)
-                    
+                    HStack {
+                        DecoderView(recvSelection: $recvSelection)
+                            .padding(6)
+                            .cornerRadius(6)
+                            .background(Gradient(colors: [.blue.opacity(0.3), .green.opacity(0.15)]))
+                            .cornerRadius(6)
+                        QRZInfo(station: $lastTXStation)
+                            .onChange(of: receiver.answeringCall, initial: true) { _, call in
+                                // Stays until somebody else is heard.
+                                if let call { lastTXStation = call }
+                            }
+                            .onChange(of: receiver.lastCalled) { _, called in
+                                // Also one whose callsign was typed because it was not recognised.
+                                if let called { lastTXStation = called.call }
+                            }
+                    }
+                    LastContactView(lastTXStation: $lastTXStation)
                     ReceiverView()
                         .overlay {
                             RoundedRectangle(cornerRadius:6)

@@ -53,10 +53,26 @@ struct WordTable: Sendable {
     var count: Int { texts.count }
     func startCost(_ word: Int) -> Double { startCosts[word] }
 
+    /// Cost of a complete word.
+    func cost(of text: String) -> Double {
+        let cost = min(CWLanguage.shared.cost(ofWord: text), familiar[text] ?? .infinity)
+        guard let (call, place) = runTogether(text), CWLanguage.shared.isListed(place, atLeast: 2) else { return cost }
+        return min(cost, self.cost(of: call) + 1 + CWLanguage.shared.cost(ofWord: place))
+    }
+
+    /// Divides a known callsign from what follows without a space, as in `W1AW/8MI`.
+    private func runTogether(_ text: String) -> (call: String, rest: String)? {
+        guard let slash = text.firstIndex(of: "/") else { return nil }
+        let number = text.index(after: slash)
+        guard number < text.endIndex, text[number].isNumber else { return nil }
+        let call = String(text[...number]), rest = String(text[text.index(after: number)...])
+        guard !rest.isEmpty, familiar[call] != nil || CWLanguage.shared.isListed(call) else { return nil }
+        return (call, rest)
+    }
+
     mutating func wordCost(_ word: Int) -> Double {
         if wordCosts[word].isNaN {
-            let cost = CWLanguage.shared.cost(ofWord: texts[word])
-            wordCosts[word] = min(cost, familiar[texts[word]] ?? .infinity)
+            wordCosts[word] = cost(of: texts[word])
         }
         return wordCosts[word]
     }
@@ -72,7 +88,11 @@ struct WordTable: Sendable {
         next.append(contentsOf: repeatElement(-1, count: letters.count))
         texts.append(text)
         let cost = CWLanguage.shared.cost(ofStart: text)
-        startCosts.append(familiarStarts.contains(text) ? min(cost, 3 + 0.4 * Double(text.count)) : cost)
+        if let (call, rest) = runTogether(text), CWLanguage.shared.startsListedWord(rest) {
+            startCosts.append(min(cost, self.cost(of: call) + 1 + CWLanguage.shared.cost(ofStart: rest)))
+        } else {
+            startCosts.append(familiarStarts.contains(text) ? min(cost, 3 + 0.4 * Double(text.count)) : cost)
+        }
         wordCosts.append(.nan)
         return texts.count - 1
     }
@@ -461,8 +481,7 @@ struct KeyingReader: Sendable {
         clues.misfit = misfits.reduce(0, +) / Double(max(1, misfits.count))
         clues.worstMisfit = misfits.max() ?? 0
         let text = letters.map(\.text).joined()
-        let cost = min(familiar[text] ?? .infinity, CWLanguage.shared.cost(ofWord: text))
-        clues.language = cost / Double(letters.count)
+        clues.language = words.cost(of: text) / Double(letters.count)
         return clues
     }
 

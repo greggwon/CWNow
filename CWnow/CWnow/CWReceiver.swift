@@ -24,7 +24,203 @@ final class CWReceiver {
     static let stationCount = 8
     typealias Slot = StationBoard.Slot
 
-    func clear(_ slot: Slot) { board.clear(slot.num) }
+    func clear(_ slot: Slot) {
+        board.clear(slot.num)
+        if picked == slot.num { picked = nil }
+    }
+
+    /// Clears the decoded text and every row, as if CLR was pressed in each.
+    func clearAll() {
+        text = ""
+        for slot in stations { clear(slot) }
+    }
+
+    // MARK: Whom to answer
+
+    /// The row the user picked to answer. Nil to answer whoever sent last.
+    private var picked: Int?
+    /// When each station last sent something, by its id.
+    private var lastActive: [Int: Date] = [:]
+    private var textLengths: [Int: Int] = [:]
+    private var strengths = StrengthLog()
+    /// The tone of a zero-beat signal, in Hz.
+    private var pitch = 650.0
+
+    /// The row whose station `<call>` and `<rst>` stand for: the one picked, or else of those
+    /// with a callsign the one that calls the user, or that calls CQ, or that sent last.
+    var answering: Slot? {
+        if let picked { return stations.first { $0.num == picked && $0.heard != nil } }
+        let heard = stations.compactMap { slot in
+            slot.heard.flatMap { station in lastActive[station.id].map { (slot: slot, station: station, date: $0) } }
+        }.filter { Self.call(of: $0.station) != nil }
+        // Rather whoever calls the user or CQ than somebody else who answers that CQ.
+        guard let latest = heard.map(\.date).max() else { return nil }
+        let own = Set(Self.expectedCalls)
+        return heard.filter { latest.timeIntervalSince($0.date) < 60 }
+            .map { ($0.slot, $0.station.priority(for: own), $0.date) }
+            .max { ($0.1, $0.2) < ($1.1, $1.2) }?.0
+    }
+
+    /// The callsign of that station, once known.
+    var answeringCall: String? { Self.call(of: answering?.heard) }
+
+    /// Picks a row to answer, or if it was picked, goes back to whoever sends last.
+    func pick(_ slot: Slot) { picked = picked == slot.num ? nil : slot.num }
+
+    private static func call(of station: PileupDecoder.Station?) -> String? { station?.callsign ?? station?.likelyCallsign }
+
+    private func report(on station: PileupDecoder.Station?) -> String? {
+        station.map { MessageFields.report(on: $0.text, strength: strengths.strength(of: $0.toneID)) }
+    }
+
+    /// What the fields in a message stand for now, to show beside it. Nil if it has none.
+    func fieldValues(in message: String) -> (text: String, isComplete: Bool)? {
+        let fields = MessageFields.fields(in: message)
+        guard !fields.isEmpty else { return nil }
+        let missing = MessageFields.fields(in: filled(message))
+        guard missing.isEmpty else {
+            return (missing.map { $0 == .lastNum ? "no number sent yet" : [.num, .countingNum].contains($0) ? "no QSO#" : $0.isOwn ? "no \($0.rawValue): see Settings" : "no \($0.rawValue) yet" }.joined(separator: ", "), false)
+        }
+        let theirs = fields.filter { !$0.isOwn }
+        return (theirs.isEmpty ? "ready" : MessageFields.fill(theirs.map { "<\($0.rawValue)>" }.joined(separator: " "), with: values(for: answering?.heard)), true)
+    }
+
+    /// Fills in the fields of a message.
+    func filled(_ message: String) -> String { MessageFields.fill(message, with: values(for: answering?.heard)) }
+
+    private func values(for station: PileupDecoder.Station?) -> [MessageFields.Field: String] {
+        var values = ownDetails
+        values[.call] = Self.call(of: station)
+        values[.rst] = report(on: station)
+        values[.num] = MessageFields.number(contactNumber)
+        values[.countingNum] = values[.num]
+        values[.lastNum] = lastNumber
+        values[.time] = MessageFields.time()
+        if values[.powerout]?.allSatisfy(\.isWhitespace) != false { values[.powerout] = radioWatts.map { "\($0)W" } }
+        return values
+    }
+
+    /// What `<num>` stands for, as typed. Kept between launches.
+    var contactNumber = UserDefaults.standard.string(forKey: "contactNumber") ?? "1" {
+        didSet { UserDefaults.standard.set(contactNumber, forKey: "contactNumber") }
+    }
+
+    /// The radio's power setting, for `<powerout>` unless the user has given another. Nil if the radio cannot tell.
+    private(set) var radioWatts: Int?
+
+    /// The number that was sent last. Kept between launches.
+    private var lastNumber = UserDefaults.standard.string(forKey: "lastNumber") {
+        didSet { UserDefaults.standard.set(lastNumber, forKey: "lastNumber") }
+    }
+
+    /// The user's own callsign, name and so on. Kept between launches.
+    var ownDetails: [MessageFields.Field: String] = CWReceiver.savedDetails {
+        didSet {
+            for field in MessageFields.Field.allCases where field.isOwn && ownDetails[field] != oldValue[field] {
+                UserDefaults.standard.set(ownDetails[field], forKey: Self.key(for: field))
+            }
+        }
+    }
+
+    private static func key(for field: MessageFields.Field) -> String { field == .mycall ? ownCallKey : "own.\(field.rawValue)" }
+
+    private static var savedDetails: [MessageFields.Field: String] {
+        var details: [MessageFields.Field: String] = [:]
+        for field in MessageFields.Field.allCases where field.isOwn { details[field] = UserDefaults.standard.string(forKey: key(for: field)) }
+        // The radio is known already: "FTX-1" rather than "Yaesu FTX-1".
+        details[.rig] = details[.rig] ?? RadioChoice.saved.model.name.split(separator: " ").dropFirst().joined(separator: " ")
+        return details
+    }
+
+    /// Puts one of the usual messages in the first empty row, or in a new one. Never replaces a message.
+    func addMessage(_ text: String) {
+        guard let row = messages.firstIndex(where: { $0.allSatisfy(\.isWhitespace) }) else { return }
+        messages[row] = text
+        messageCount = max(messageCount, row + 1)
+    }
+
+    var hasRoomForMessage: Bool { messages.contains { $0.allSatisfy(\.isWhitespace) } }
+
+    // MARK: Events
+
+    /// The event chosen, whose prompts may be in the rows. Kept between launches.
+    var event = UserDefaults.standard.string(forKey: "event").flatMap { CWEvent(rawValue: $0) } ?? CWEvent.none {
+        didSet { UserDefaults.standard.set(event.rawValue, forKey: "event") }
+    }
+
+    /// The user's own messages, set aside while the rows hold the prompts of an event. Nil if they are in the rows.
+    /// Kept between launches.
+    private var ownMessages = UserDefaults.standard.dictionary(forKey: "ownMessages") {
+        didSet { UserDefaults.standard.set(ownMessages, forKey: "ownMessages") }
+    }
+
+    /// Empties the rows for the prompts of an event. The user's own messages are set aside first.
+    func beginEventPrompts() {
+        if ownMessages == nil {
+            // An earlier version put prompts among them.
+            let added = Self.padded(UserDefaults.standard.stringArray(forKey: "eventPrompts") ?? [])
+            UserDefaults.standard.removeObject(forKey: "eventPrompts")
+            let own = zip(messages, added).map { $0 == $1 ? "" : $0 }
+            ownMessages = ["messages": own, "count": messageCount, "clears": clearsAfterSending]
+        }
+        messages = Self.padded([String]())
+        clearsAfterSending = Self.padded([Bool]())
+        messageCount = 1
+    }
+
+    /// Puts a prompt in exactly that row, counted from 0.
+    func setEventPrompt(_ num: Int, _ prompt: String) {
+        guard messages.indices.contains(num) else { return }
+        messages[num] = prompt
+        messageCount = max(messageCount, num + 1)
+    }
+
+    /// Puts the user's own messages back as they were before the first event. Does nothing if they are in the rows.
+    func restoreOwnMessages() {
+        guard let own = ownMessages else { return }
+        ownMessages = nil
+        messages = Self.padded(own["messages"] as? [String] ?? [])
+        clearsAfterSending = Self.padded(own["clears"] as? [Bool] ?? [])
+        messageCount = own["count"] as? Int ?? 3
+    }
+
+    /// The event that is being called on this frequency, as sent, such as `MST`. First by the station to answer, then by any other.
+    var heardEvent: String? {
+        let others = stations.filter { $0.num != answering?.num }
+            .sorted { (lastActive[$0.heard?.id ?? -1] ?? .distantPast) > (lastActive[$1.heard?.id ?? -1] ?? .distantPast) }
+        return ([answering].compactMap(\.self) + others).lazy.compactMap { HeardEvent.name(in: String($0.text.suffix(400))) }.first
+    }
+
+    private func forgetWhoSent() {
+        picked = nil
+        lastActive = [:]
+        strengths = StrengthLog()
+    }
+
+    /// The tone of the station that a message is for, in Hz, or nil if it calls anybody.
+    private func tone(for message: String) -> Double? {
+        guard !Self.isCQ(message) else { return nil }
+        let words = Set(message.uppercased().split(whereSeparator: \.isWhitespace).map(String.init)).subtracting(Self.expectedCalls)
+        let station = stations.lazy.compactMap(\.heard).first { station in
+            self.lastActive[station.id] != nil && Self.call(of: station).map(words.contains) == true
+        } ?? stations.lazy.compactMap(\.heard).filter { self.lastActive[$0.id] != nil }.max { self.lastActive[$0.id]! < self.lastActive[$1.id]! }
+        // Whoever is tuned in by ear is near the usual pitch.
+        return station?.toneFrequency ?? pitch
+    }
+
+    /// Switches from SSB or another mode to CW, on the frequency of the station that the message is for.
+    private func changeToCW(_ radio: any Transceiver, for message: String) async throws {
+        let mode = try await radio.mode()
+        guard !mode.isCW else { return }
+        let dial = try await radio.frequency()
+        let cw = mode.cw(dial: dial, tone: tone(for: message))
+        recorder?.note("TX CHANGES \(dial) Hz \(mode) TO \(cw.dial) Hz \(cw.mode)")
+        try await radio.tune(to: cw.dial, mode: cw.mode)
+        frequency = Int64(cw.dial)
+        self.mode = cw.mode
+        // The station is on another tone now.
+        retuned.isOn.store(true, ordering: .relaxed)
+    }
 
     enum Connection: Equatable {
         case searching
@@ -96,6 +292,9 @@ final class CWReceiver {
         messageCount = min(texts.count, Self.mostMessages)
         messages = Self.padded(texts)
         clearsAfterSending = Self.padded(clearing)
+        // These are the user's own from now on.
+        ownMessages = nil
+        event = CWEvent.none
     }
 
     private static func padded(_ flags: [Bool]) -> [Bool] {
@@ -110,15 +309,17 @@ final class CWReceiver {
     private var sent: [Sent] = []
 
     struct Sent {
-        let text: String
+        var text: String
         let frequency: Int64?
-        let date: Date
+        var date: Date
         /// What was decoded between this message and the next.
         var received = ""
         /// The end of that, which the decoder may still revise.
         var tentative = ""
         /// How much each station had sent before, in characters, by its id.
         var alreadyHeard: [Int: Int] = [:]
+        /// Sent as it was typed.
+        var isTyped = false
     }
 
     /// What has been received since the last message was sent. Nil if none was.
@@ -176,6 +377,10 @@ final class CWReceiver {
         }.flatMap { CWDecoder.addressee(of: $0.text, own: Self.expectedCalls) }
     }
 
+    /// Whom the user called last, and when, so that calling the same station again counts too.
+    struct Called: Equatable { let call: String, date: Date }
+    private(set) var lastCalled: Called?
+
     /// Call when a contact has been logged, so that the next one starts afresh.
     func contactLogged() {
         sent = []
@@ -222,6 +427,14 @@ final class CWReceiver {
         let value = Atomic(Turn.idle)
     }
     private let turn = TurnState()
+
+    /// The station whose key was down lately, or -1.
+    private final class KeyingState: Sendable {
+        let station = Atomic(-1)
+        /// How far it stands above the noise, in tenths of a dB.
+        let signalToNoise = Atomic(0)
+    }
+    private let keying = KeyingState()
 
     /// Counts blocks of audio, to notice when they stop coming.
     private final class AudioCount: Sendable {
@@ -296,7 +509,10 @@ final class CWReceiver {
         tuneError = nil
         do {
             try await radio.tune(to: Int(hertz), mode: newMode)
-            if frequency != hertz { transmitReading = nil }
+            if frequency != hertz {
+                transmitReading = nil
+                forgetWhoSent()
+            }
             frequency = hertz
             lastSpeed = nil
             retuned.isOn.store(true, ordering: .relaxed)
@@ -309,7 +525,7 @@ final class CWReceiver {
     /// The user's callsign, learned from what they send. Others send it often, so the decoder should expect it.
     nonisolated private static let ownCallKey = "ownCall"
     nonisolated private static var expectedCalls: Set<String> {
-        Set([UserDefaults.standard.string(forKey: ownCallKey)].compactMap(\.self))
+        Set([UserDefaults.standard.string(forKey: ownCallKey)?.uppercased()].compactMap(\.self)).subtracting([""])
     }
 
     /// Waits until the station being received has stopped sending. Returns false if the message is not to be sent.
@@ -360,31 +576,134 @@ final class CWReceiver {
     }
 
     /// Sends a message, once it is our turn. Returns true if all of it was sent.
-    func send(_ message: String) async -> Bool {
+    ///
+    /// Fields such as `<call>` are filled in first. If the radio is not in a CW mode, it is changed to one.
+    func send(_ template: String) async -> Bool {
         guard isConnected, !isSending, !isWaiting else { return false }
         sendError = nil
+        // For whoever was shown when Send was pressed, even if somebody else sends meanwhile.
+        let station = answering, call = Self.call(of: station?.heard), number = MessageFields.number(contactNumber)
         guard await takeTurn(), let radio, isConnected, !isSending else { return false }
-        let speed = sendSpeed(for: message)
+        // Their callsign may have come at the end of the over, and the report is on all of it.
+        let row = call == nil ? answering : stations.first { $0.num == station?.num } ?? station
+        var values = values(for: row?.heard)
+        values[.call] = call ?? values[.call]
+        values[.num] = number
+        values[.countingNum] = number
+        guard let message = fill(template, with: values) else { return false }
+        return await transmit(Outgoing(message: message, template: template, number: number), with: radio)
+    }
+
+    /// Sends words as they are typed, without waiting for a turn. Returns true if all of them were sent.
+    ///
+    /// - Parameter next: takes the words that are ready, or returns nil if there are none. It is asked again
+    ///   each time some have been sent, and the radio returns to receive once it has no more.
+    func sendTyped(next: @escaping () -> String?) async -> Bool {
+        guard isConnected, !isSending, !isWaiting, let radio else { return false }
+        sendError = nil
+        let outgoing = { () -> Outgoing? in
+            guard let template = next() else { return nil }
+            let number = MessageFields.number(self.contactNumber)
+            guard let message = self.fill(template, with: self.values(for: self.answering?.heard)) else { return nil }
+            return Outgoing(message: message, template: template, number: number)
+        }
+        guard let first = outgoing() else { return false }
+        return await transmit(first, with: radio, next: outgoing) && sendError == nil
+    }
+
+    /// A message with its fields filled in.
+    private struct Outgoing {
+        let message: String
+        let template: String
+        /// What `<num>` stood for.
+        let number: String?
+    }
+
+    /// The last line of typed words, and where it was sent. More words go on the same line if nothing came between.
+    private var typedLine: (text: String, frequency: Int64?)?
+
+    /// Nil, with the reason in `sendError`, if there is nothing to put in for a field.
+    private func fill(_ template: String, with values: [MessageFields.Field: String]) -> String? {
+        let message = MessageFields.fill(template, with: values)
+        guard let missing = MessageFields.fields(in: message).first else { return message }
+        sendError = missing == .lastNum ? "No number has been sent yet for <lastnum>."
+            : [.num, .countingNum].contains(missing) ? "There is no number for <\(missing.rawValue)>. Enter it in the QSO# box."
+            : missing.isOwn ? "There is nothing for <\(missing.rawValue)>. Fill it in under CWnow > Settings…, My Station."
+            : "No station to answer yet for <\(missing.rawValue)>. Click the number of its row, or type it."
+        return nil
+    }
+
+    /// Sends `first`, and then whatever `next` returns until that is nil. Returns true if all of it was sent.
+    private func transmit(_ first: Outgoing, with radio: any Transceiver, next: (() -> Outgoing?)? = nil) async -> Bool {
         isSending = true
         sendError = nil
         transmitReading = nil
         transmitDate = Date()
         muted.isOn.store(true, ordering: .relaxed)
-        let line = (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + "TX \(speed) WPM: \(message)\n"
-        text += line
-        ending = (turns, line, sent.indices.last)
+        var line = "", gap = "", speed = maxSpeed
+        if next != nil, let typedLine, typedLine.frequency == frequency, text.hasSuffix(typedLine.text) {
+            speed = sendSpeed(for: typedLine.text + first.message)
+            line = typedLine.text.dropLast() + " " + first.message + "\n"
+            text.removeLast(typedLine.text.count)
+        } else {
+            speed = sendSpeed(for: first.message)
+            gap = text.isEmpty || text.hasSuffix("\n") ? "" : "\n"
+            line = "TX \(speed) WPM: \(first.message)\n"
+        }
+        text += gap + line
+        ending = (turns, gap + line, sent.indices.last)
         turns = ""
-        recorder?.note("TX START \(speed) WPM: \(message)")
-        if let call = CWDecoder.sender(of: message) { UserDefaults.standard.set(call, forKey: Self.ownCallKey) }
+        typedLine = next == nil ? nil : (line, frequency)
+        recorder?.note("TX START \(speed) WPM: \(first.message)")
         tentative = ""
 
+        var started = "", done: [String] = []
+        /// Learns from what is being sent whom it is for, and who the user is.
+        func note(_ message: String) {
+            started += (started.isEmpty ? "" : " ") + message
+            if let call = CWDecoder.addressee(of: started, own: Self.expectedCalls.union([CWDecoder.sender(of: started)].compactMap(\.self))) {
+                lastCalled = Called(call: call, date: transmitDate)
+            }
+            if ownDetails[.mycall]?.isEmpty != false, let call = CWDecoder.sender(of: started) { ownDetails[.mycall] = call }
+        }
+        func send(_ outgoing: Outgoing) async throws {
+            try await radio.sendCW(outgoing.message, wordsPerMinute: Double(speed), memory: 3, onAudit: { audit in
+                Task { @MainActor in self.transmitAudit = audit }
+            }, onReading: { reading in
+                Task { @MainActor in self.transmitReading = reading }
+            })
+            done.append(outgoing.message)
+            let fields = MessageFields.fields(in: outgoing.template)
+            guard let number = outgoing.number, !Set(fields).isDisjoint(with: [.num, .countingNum]) else { return }
+            lastNumber = number
+            // Not if it was changed by hand meanwhile.
+            if fields.contains(.countingNum), number == MessageFields.number(contactNumber),
+               let next = MessageFields.number(after: number) { contactNumber = next }
+        }
+
+        note(first.message)
         let task = Task {
             do {
-                try await radio.sendCW(message, wordsPerMinute: Double(speed), memory: 3, onAudit: { audit in
-                    Task { @MainActor in self.transmitAudit = audit }
-                }, onReading: { reading in
-                    Task { @MainActor in self.transmitReading = reading }
-                })
+                try await changeToCW(radio, for: first.message)
+                if next != nil { typedLine?.frequency = frequency }
+                try Task.checkCancellation()
+                try await send(first)
+                while !Task.isCancelled, let more = next?() {
+                    let longer = line.dropLast() + " " + more.message + "\n"
+                    if text.hasSuffix(line) {
+                        text.removeLast(line.count)
+                        line = String(longer)
+                    } else { // Cleared or edited meanwhile.
+                        line = "TX \(speed) WPM: \(more.message)\n"
+                    }
+                    text += line
+                    ending?.sentLine = gap + line
+                    typedLine = (line, frequency)
+                    recorder?.note("TX MORE: \(more.message)")
+                    note(more.message)
+                    try await send(more)
+                }
+                try Task.checkCancellation()
                 return true
             } catch is CancellationError {
                 sendError = "Stopped."
@@ -400,12 +719,17 @@ final class CWReceiver {
             recorder?.note(String(format: "TX METERS power %.0f%%, SWR %.0f%%", reading.power * 100, reading.swr * 100)
                            + (reading.isHighSWR ? ", HIGH SWR" : ""))
         }
-        if wasSent {
-            let words = message.uppercased().split(whereSeparator: \.isWhitespace)
-            // Decoding is paused, so nothing has been heard of the reply yet.
-            let heard = stations.compactMap(\.heard).map { ($0.id, $0.text.count) }
-            sent.append(Sent(text: words.joined(separator: " "), frequency: frequency, date: Date(),
-                             alreadyHeard: Dictionary(heard) { first, _ in first }))
+        if !done.isEmpty {
+            let words = done.joined(separator: " ").uppercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if next != nil, let last = sent.last, last.isTyped, last.frequency == frequency, last.received.isEmpty, last.tentative.isEmpty {
+                sent[sent.count - 1].text += " " + words
+                sent[sent.count - 1].date = Date()
+            } else {
+                // Decoding is paused, so nothing has been heard of the reply yet.
+                let heard = stations.compactMap(\.heard).map { ($0.id, $0.text.count) }
+                sent.append(Sent(text: words, frequency: frequency, date: Date(),
+                                 alreadyHeard: Dictionary(heard) { first, _ in first }, isTyped: next != nil))
+            }
         }
         sending = nil
         try? await Task.sleep(for: .milliseconds(200)) // Lets the last of the sidetone pass.
@@ -440,13 +764,16 @@ final class CWReceiver {
         let pitch = Double(try await radio.cwPitch())
         let audio = try await radio.startReceiving(channel: .left)
         signal = "listening"
+        self.pitch = pitch
+        forgetWhoSent()
+        textLengths = [:]
         board.stopFollowing()
         tentative = ""
         turns = ""
 
         let received = AudioCount()
         retuned.isOn.store(false, ordering: .relaxed)
-        let decoding = Task.detached { [weak self, muted, retuned, turn, recorder] in
+        let decoding = Task.detached { [weak self, muted, retuned, turn, keying, recorder] in
             var decoder: CWDecoder?
             var isPaused = false
             var gate = TransmitGate()
@@ -458,6 +785,7 @@ final class CWReceiver {
                 received.blocks.add(1, ordering: .relaxed)
                 recorder?.append(chunk)
                 if muted.isOn.load(ordering: .relaxed) {
+                    keying.station.store(-1, ordering: .relaxed)
                     if !isPaused {
                         let finished = decoder?.pause() ?? ""
                         await self?.finishReceived(finished, turns: decoder?.finishedTurns ?? [])
@@ -490,6 +818,9 @@ final class CWReceiver {
                 // First whatever came in before the end of our own sending was noticed.
                 let decoded = decoder!.process(gate.release() + chunk.samples)
                 let current = decoder!
+                let keyed = current.stationKeying
+                keying.signalToNoise.store(Int(10 * (keyed.flatMap(current.signalToNoise) ?? 0)), ordering: .relaxed)
+                keying.station.store(keyed ?? -1, ordering: .relaxed)
                 if turn.value.load(ordering: .relaxed) == Turn.asked {
                     awaited = awaited ?? current.stationKeying // If they are silent already, the user has heard them stop.
                     if awaited.map(current.isSending) != true {
@@ -517,9 +848,24 @@ final class CWReceiver {
         }
         defer { decoding.cancel() }
 
+        // Often enough to catch dits and dahs, but only while somebody sends.
+        let metering = Task { [weak self, keying] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                let station = keying.station.load(ordering: .relaxed)
+                guard station >= 0, let self, !self.isSending else { continue }
+                let byEar = StrengthLog.units(signalToNoise: Double(keying.signalToNoise.load(ordering: .relaxed)) / 10)
+                let meter = (try? await radio.signalStrength()) ?? 0
+                guard keying.station.load(ordering: .relaxed) == station else { continue }
+                self.strengths.add(max(meter, byEar), for: station)
+            }
+        }
+        defer { metering.cancel() }
+
         // Polling shows tuning changes and notices when the radio is unplugged or turned off.
         var failures = 0
-        var blocks = 0, silentPolls = 0
+        var blocks = 0, silentPolls = 0, polls = 0
+        radioWatts = nil
         while !Task.isCancelled {
             do {
                 let hertz = Int64(try await radio.frequency())
@@ -527,11 +873,16 @@ final class CWReceiver {
                 if frequency != hertz || self.mode != mode {
                     recorder?.note("TUNED \(hertz) Hz \(mode)")
                     lastSpeed = nil
-                    if frequency != hertz, !isSending { transmitReading = nil }
+                    if frequency != hertz, !isSending {
+                        transmitReading = nil
+                        forgetWhoSent()
+                    }
                     retuned.isOn.store(true, ordering: .relaxed)
                 }
                 frequency = hertz
                 self.mode = mode
+                if polls % 10 == 0, !isSending { radioWatts = (try? await (radio as? FTX1)?.powerSetting()) ?? nil }
+                polls += 1
                 status = String(format: "%@ MHz  %@  %@", hertz.megahertz, "\(mode)".uppercased(),
                                 isSending ? "SENDING" : signal)
                 failures = 0
@@ -571,6 +922,10 @@ final class CWReceiver {
 
     private func show(_ latest: [PileupDecoder.Station]) {
         board.update(latest)
+        for station in latest where station.text.count != textLengths[station.id] ?? 0 {
+            if station.text.count > textLengths[station.id] ?? 0 { lastActive[station.id] = Date() }
+            textLengths[station.id] = station.text.count
+        }
     }
 
     private func update(finished: String, tentative latest: String, finishedTurns: [String], turns latestTurns: String, signal: String,

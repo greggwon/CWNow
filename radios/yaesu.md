@@ -55,7 +55,7 @@ This applies to the FT-991A, FT-991, FT-891, FTDX10, FTDX101 and FTDX3000.
 - Warns if split or the transmit clarifier is on.
 
 **Known from testing**
-- Text is sent in parts of up to 50 characters. Stop works at once.
+- Text is sent in parts of up to 49 characters, because the radio needs the 50th for its end mark. Stop works at once.
 - Peak power, SWR meter level and the radio's high-SWR warning are shown after sending. They are parts of the meter's full scale, not watts or an SWR ratio.
 - Receive audio is silent while transmitting.
 

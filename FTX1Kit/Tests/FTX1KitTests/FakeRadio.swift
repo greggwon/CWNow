@@ -80,6 +80,7 @@ final class FakeRadio: @unchecked Sendable {
                 switch pending {
                 case "ID": return "ID\(id);"
                 case "FA": return "SM0123;FA\(frequency);" // Preceded by an unsolicited report.
+                case "SM0": return "SM0095;"
                 case "MD0": return "MD0\(mode);"
                 case "KP": return "KP35;"
                 case "TX": return "TX\(state);"
@@ -112,7 +113,7 @@ final class FakeRadio: @unchecked Sendable {
                 case _ where settings[pending] != nil: return pending + settings[pending]! + ";"
                 case _ where ["MX", "EX020114", "EX020208"].contains(String(pending.dropLast())):
                     settings[String(pending.dropLast())] = String(pending.last!); return ""
-                case _ where pending.hasPrefix("KM3"): memory = String(pending.dropFirst(3)); return ""
+                case _ where pending.hasPrefix("KM3"): memory = String(pending.dropFirst(3).prefix(49)); return "" // As the real radio does.
                 case _ where pending.hasPrefix("KS") && pending.count == 5:
                     speed = String(pending.dropFirst(2)); return ""
                 case _ where pending.hasPrefix("MD0") && pending.count == 4:

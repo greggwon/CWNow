@@ -270,3 +270,68 @@ func decode(_ samples: [Float], pitch: Double = 650) -> (text: String, decoder: 
         #expect(decoder.stationSending == nil)
     }
 }
+
+
+/// What an electronic keyer worked by hand, and a transmitter that is slow to start, do to the code. Heard on 40 m.
+@Suite struct KeyerTests {
+    /// Keys `words`, each character given as its marks. `clip` is how much of the first dit of each word is lost, in dits.
+    private func keyed(_ words: [[String]], wpm: Double = 33, clip: Double = 0, spaceJitter: Double = 0,
+                       noise: Float = 0.1) -> [Float] {
+        var random = Noise(state: 3), samples: [Float] = [], envelope: Float = 0
+        func add(_ on: Bool, _ units: Double) {
+            for _ in 0..<Int(units * 1.2 / wpm * rate) {
+                envelope += ((on ? 1 : 0) - envelope) / 100
+                let t = Double(samples.count) / rate
+                samples.append(0.1 * (envelope * Float(sin(2 * .pi * 650 * t)) + noise * random.gaussian()))
+            }
+        }
+        add(false, 25)
+        for word in words {
+            for (number, character) in word.enumerated() {
+                for (index, mark) in character.enumerated() {
+                    let lost = number == 0 && index == 0 && mark == "." ? clip : 0
+                    add(false, lost)
+                    add(true, (mark == "-" ? 3 : 1) - lost)
+                    add(false, 1)
+                }
+                add(false, max(0.8, 2 + spaceJitter * Double(random.gaussian())))
+            }
+            add(false, 4)
+        }
+        add(false, 60)
+        return samples
+    }
+    private func marks(_ text: String) -> [[String]] {
+        text.split(separator: " ").map { $0.map { MorseCode.pattern(for: $0)! } }
+    }
+
+    @Test func readsClippedFirstDit() {
+        let text = "BUT HEAVY IRON TO MOVE = STILL HAVE HENRY MODEL 2K SERIAL NR 0001"
+        #expect(decode(keyed(marks(text), clip: 0.65)).text == text)
+        #expect(decode(keyed(marks(text))).text == text)
+    }
+
+    @Test func readsOneDitTooMany() {
+        var words = marks("STILL HAVE IT IN MY SHOP = DONT USE IT")
+        words[5][1] = "....."
+        #expect(decode(keyed(words)).text == "STILL HAVE IT IN MY SHOP = DONT USE IT")
+    }
+
+    @Test func readsPlaceRunTogetherWithCall() {
+        var words = WordTable(letters: [])
+        #expect(words.cost(of: "W1AW/8MI") < words.cost(of: "1AW/8MI") - 8)
+        #expect(words.cost(of: "W1AW/8MI") > words.cost(of: "W1AW/8"))
+        #expect(words.cost(of: "K5XYZ/8MI") > 20) // Never heard of.
+        words = WordTable(letters: [], familiar: ["K5XYZ/8": 6])
+        #expect(words.cost(of: "K5XYZ/8MI") < 16)
+    }
+
+    /// Every dit and dah is perfect from a keyer. Then only the spaces between the letters tell.
+    @Test func tellsWhatItIsSentWith() {
+        let words = marks("THE BAND IS GOOD TODAY AND I HAVE A NEW ANTENNA UP")
+        #expect(decode(keyed(words)).decoder.stations.first?.keying == .computer)
+        #expect(decode(audio("THE BAND IS GOOD TODAY AND I HAVE A NEW ANTENNA UP", wpm: 20, jitter: 0.45)).decoder.stations.first?.keying == .hand)
+        #expect(decode(keyed(words, spaceJitter: 0.8)).decoder.stations.first?.keying == .paddle)
+        #expect(decode(keyed(marks("CQ DE W1AW"))).decoder.stations.first?.keying == nil)
+    }
+}

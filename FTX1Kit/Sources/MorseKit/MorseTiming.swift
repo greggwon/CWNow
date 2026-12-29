@@ -39,6 +39,32 @@ struct MorseTiming: Sendable {
     /// Whether anything was heard since the last line break.
     private var lineStarted = false
 
+    /// The latest gaps between letters and dahs, in the text that is no longer held.
+    private var past = Habits()
+    struct Habits {
+        var letterGaps: [Double] = [], dahs: [Double] = []
+        /// How much each varies: the median distance from the usual length, as a share of it. Nil until there are enough.
+        var gapSpread: Double? { Self.spread(letterGaps) }
+        var dahSpread: Double? { Self.spread(dahs) }
+
+        private static let least = 15, most = 40
+        private static func spread(_ lengths: [Double]) -> Double? {
+            let sorted = lengths.sorted()
+            guard sorted.count >= least else { return nil }
+            let usual = sorted[sorted.count / 2]
+            return sorted.map { abs($0 - usual) }.sorted()[sorted.count / 2] / usual
+        }
+
+        fileprivate func adding(_ letters: ArraySlice<KeyingReader.Letter>, _ elements: [KeyingElement], _ fist: Fist?) -> Habits {
+            guard let fist, let end = letters.last?.end else { return self }
+            let split = (fist.dit * fist.dah).squareRoot()
+            let gaps = letters.filter { !$0.spaceAfter && $0.end < elements.count }.map { elements[$0.end - 1].gap }
+            let long = elements.prefix(end).map(\.mark).filter { $0 > split }
+            return Habits(letterGaps: (letterGaps + gaps).suffix(Self.most), dahs: (dahs + long).suffix(Self.most))
+        }
+    }
+    var habits: Habits { past.adding(letters[...], elements, fist) }
+
     private let hopSeconds: Double
     private let unitCandidates: [Double]
 
@@ -91,6 +117,7 @@ struct MorseTiming: Sendable {
     }
 
     private mutating func reset() {
+        past = habits
         evidence.removeAll(keepingCapacity: true)
         elements = []
         starts = []
@@ -192,6 +219,7 @@ struct MorseTiming: Sendable {
         reader.remember(finished)
 
         let end = letters[cut].end
+        past = past.adding(letters[...cut], elements, fist)
         evidence.removeSubrange(..<max(0, starts[end] - 2))
         elements.removeSubrange(..<end)
         starts.removeSubrange(..<end)

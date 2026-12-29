@@ -85,7 +85,7 @@ struct CWLanguage: Sendable {
         return total + (complete && previous < 26 ? pairs[previous][27] : 0)
     }
 
-    func isListed(_ word: String) -> Bool { word.count > 2 && words.contains(word) }
+    func isListed(_ word: String, atLeast length: Int = 3) -> Bool { word.count >= length && words.contains(word) }
     func startsListedWord(_ start: String) -> Bool { prefixes.contains(start) }
 
     /// Whether a word is on the list, a callsign or a number.

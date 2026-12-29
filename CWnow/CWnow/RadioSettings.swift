@@ -4,6 +4,7 @@
 //
 
 import FTX1Kit
+import MorseKit
 import SwiftUI
 
 /// Which radio to use and how it is connected. Kept between launches.
@@ -38,6 +39,89 @@ struct RadioChoice : Codable, Equatable {
 }
 
 /// The settings window, under CWnow > Settings….
+struct SettingsTabs : View {
+    var body : some View {
+        TabView {
+            RadioSettings()
+                .tabItem { Label("Radio", systemImage: "antenna.radiowaves.left.and.right") }
+            StationSettings()
+                .tabItem { Label("My Station", systemImage: "person") }
+            QRZSettings()
+                .tabItem { Label("QRZ", systemImage: "photo") }
+        }
+    }
+}
+
+/// The user's own details, for messages. Saved as they are typed.
+struct StationSettings : View {
+    var body : some View {
+        Form {
+            TextField("Callsign <mycall>", text: detail(.mycall))
+            TextField("Name <name>", text: detail(.name))
+            TextField("Location <qth>", text: detail(.qth))
+            TextField("Rig <rig>", text: detail(.rig))
+            TextField("Antenna <antenna>", text: detail(.antenna), prompt: Text("such as VERTICAL or DIPOLE"))
+            TextField("Power <powerout>", text: detail(.powerout),
+                      prompt: Text(CWReceiver.shared.radioWatts.map { "\($0)W, as the radio is set" } ?? "such as 100W"))
+            TextField("State <state>", text: detail(.state), prompt: Text("two letters, such as NV"))
+            TextField("CQ zone <zone>", text: detail(.zone), prompt: Text("3, 4 or 5 in most of the USA"))
+            Text("Write <mycall>, <name>, <qth>, <rig>, <antenna>, <powerout>, <state> or <zone> in a message, and this is sent in its place. <call> and <rst> stand for the station you answer. Keep these short: every letter is sent.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding()
+        .frame(width: 440)
+    }
+
+    private func detail(_ field: MessageFields.Field) -> Binding<String> {
+        Binding { CWReceiver.shared.ownDetails[field] ?? "" } set: { CWReceiver.shared.ownDetails[field] = $0 }
+    }
+}
+
+/// The QRZ login, for looking up stations.
+struct QRZSettings : View {
+    @State private var username = QRZAccount.shared.username
+    @State private var password = ""
+    private var account: QRZAccount { .shared }
+
+    var body : some View {
+        Form {
+            TextField("QRZ username", text: $username)
+                .textContentType(.username)
+            SecureField("Password", text: $password, prompt: account.hasAccount ? Text("saved") : nil)
+                .textContentType(.password)
+            switch account.status {
+            case .signedOut: Text(account.hasAccount ? "The saved login is used when a station is heard." : "Enter your QRZ username and password. Your callsign is usually your username.")
+            case .checking: Text("Logging in…")
+            case .signedIn(let end) where end == "non-subscriber":
+                Text("Logged in, without an XML subscription: QRZ may leave out some details.")
+            case .signedIn(let end): Text("Logged in. Subscription until \(end).")
+            case .failed(let reason): Text(reason).foregroundStyle(.red)
+            }
+            Text("The password is kept in your Mac's keychain, and sent only to QRZ. The callsigns of stations you hear are looked up at QRZ and, for US stations, callook.info.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Logout") {
+                    username = ""
+                    password = ""
+                    Task { await account.signOut() }
+                }
+                .disabled(!account.hasAccount)
+                Spacer()
+                Button("Login to QRZ") { Task { await account.signIn(username: username, password: password) } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(username.isEmpty || password.isEmpty || account.status == .checking)
+            }
+        }
+        .padding()
+        .frame(width: 440)
+    }
+}
+
+/// Which radio to use.
 struct RadioSettings : View {
     @State private var choice = RadioChoice.saved
     @State private var ports: [String] = []

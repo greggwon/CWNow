@@ -117,6 +117,15 @@ public actor CATRadio: Transceiver {
         return 650
     }
 
+    public func signalStrength() async throws -> Double? {
+        guard !transmitting else { return nil }
+        switch model.language {
+        case .yaesu: return Int(try await ask("SM0")).map(SMeter.yaesu)
+        case .icom: return Self.fromBCD(try await civ([0x15, 0x02])).map(SMeter.icom)
+        case .kenwood: return nil // Each model has a scale of its own.
+        }
+    }
+
     public func startReceiving(channel: AudioChannel) async throws -> AsyncStream<AudioChunk> {
         guard let audioUID else { throw FTX1Error.codecNotFound }
         try await ReceiveAudio.requestAccess()
@@ -171,7 +180,7 @@ public actor CATRadio: Transceiver {
 
     private var longestPart: Int {
         switch model.language {
-        case .yaesu(_, let hasStop): hasStop ? 50 : 8
+        case .yaesu(_, let hasStop): hasStop ? FTX1.keyerMemoryLength : 8
         case .icom: 30
         case .kenwood: 24
         }

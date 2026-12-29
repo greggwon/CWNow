@@ -25,7 +25,15 @@ struct TXEntry : View {
                 .padding(2)
                 .border(.primary, width:1)
                 .disabled(sending && receiver.isWaiting) // What is shown is what will be sent.
-            Text("\(receiver.sendSpeed(for: toSend)) WPM")
+                .help("<call> stands for the callsign of the station you answer, and <rst> for a report on its last over. <num> is the number in the QSO# box, and <+num> also counts it up once sent. <lastnum> is the number sent last, for a repeat. <time> is the hour, such as 15UTC. <mycall>, <name>, <qth>, <rig>, <antenna>, <powerout>, <state> and <zone> are yours, from Settings.")
+            if let values = receiver.fieldValues(in: toSend) {
+                Text(values.text)
+                    .font(.caption)
+                    .bold()
+                    .foregroundStyle(values.isComplete ? .green : .orange)
+                    .help("Will be sent: \(receiver.filled(toSend))\nTo answer another station, click the number of its row.")
+            }
+            Text("\(receiver.sendSpeed(for: receiver.filled(toSend))) WPM")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)

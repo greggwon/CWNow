@@ -9,6 +9,12 @@ import SwiftUI
 import SwiftData
 import MorseKit
 
+import Foundation
+import FTX1Kit
+import Observation
+import Synchronization
+
+
 struct ReceiverView : View {
     @State private var receiver = CWReceiver.shared
     var body : some View {

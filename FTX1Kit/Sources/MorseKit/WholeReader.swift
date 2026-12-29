@@ -42,10 +42,18 @@ extension KeyingReader {
     /// The most that a mark lost in a fade, or noise filling a gap, counts against a reading.
     private static let fadeCost: Float = 7, fillCost: Float = 7
     /// What a dit too many counts against a reading. On 40 m, W1AW/4 sent the / as -...-. time after time.
-    private static let stretchCost: Float = 6
+    private static let stretchCost: Float = 4.5
+    /// What it counts against a reading that the first dit of a word was cut short. Many transmitters take a moment
+    /// to start after a pause: on 40 m, a station's H came out as a stub of 15 ms and three dits of 45, time after time.
+    private static let clippedCost: Float = 3
+    /// What it counts against a reading that somebody waited before the next dit of a letter, for as long as between
+    /// letters. By hand some do so before the last dit: on 20 m, a station's L came out as `.-. .`, S as `.. .` and
+    /// 5 as `.... .`, all in one over.
+    private static let hesitationCost: Float = 8
     /// Readings this much worse than the best so far are given up.
     private static let margin: Float = 25
 
+    private static func ditDensity(_ spread: Double) -> Float { Float(-log(spread * 2.5066)) }
     private static let tree = MarkTree(patterns: MorseCode.allPatterns.map(\.pattern))
     private struct Token { var score: Float = -.infinity, total: Float = -.infinity; var word: Int32 = 0, back: Int32 = -1 }
     private struct Step { var back: Int32, start: Int32, end: Int32, letter: Int32, spaced: Bool, extra: Int32 = -1 }
@@ -77,7 +85,14 @@ extension KeyingReader {
         let split = (fist.dit * fist.dah).squareRoot()
         let dit = costs(fist.dit, markSpread, from: 0.45, to: max(1.5, split / fist.dit * 1.1)), dah = costs(fist.dah, markSpread, from: 0.5, to: 1.8)
         let inside = costs(fist.elementGap, gapSpread, from: 0.2, to: 2.4)
+        // The same after a dit, but also with a gap as long as that between letters.
+        let slowest = max(inside.first + inside.values.count - 1, Int(fist.letterGap / step))
+        let hesitant = (inside.first...slowest).map { d -> Float in
+            max(d - inside.first < inside.values.count ? inside.values[d - inside.first] : -.infinity,
+                Double(d) * step > 1.6 * fist.elementGap ? -Self.hesitationCost : -.infinity)
+        }
         let between = costs(fist.letterGap, spaceSpread, from: 0.25, to: 3), word = costs(fist.wordGap, spaceSpread, from: 0.4, to: 1, plus: 1.5)
+        let clipped = Self.ditDensity(markSpread * fist.unit / step) - Self.clippedCost
         let longest = word.first + word.values.count - 1, longCost = word.values.last!
         let nodes = Self.tree.nodes, n = nodes.count, k = Self.choices, wide = Self.wordChoices, fade = Self.fadeCost, fill = Self.fillCost
         let language = Float(Self.languageWeight)
@@ -121,6 +136,16 @@ extension KeyingReader {
                             insert(token, list, k)
                         }
                     }
+                    if parent == 0, !nodes[node].isDah {
+                        for length in 1..<max(1, dit.first) where t >= length && hasBefore[(t - length) * n] {
+                            let start = t - length, gain = max(sums[t] - sums[start], -fade) + clipped
+                            let from = before.baseAddress! + start * n * k
+                            // Only at the start of a word.
+                            for i in 0..<k where from[i].word == 0 && from[i].total > top[start] - margin {
+                                insert(Token(score: from[i].score + gain, total: from[i].total + gain, word: 0, back: Int32(start * n) &* Int32(k) &+ Int32(i)), list, k)
+                            }
+                        }
+                    }
                     guard list[0].total > -.infinity else { continue }
                     peak = max(peak, list[0].total)
                 }
@@ -160,7 +185,7 @@ extension KeyingReader {
                 var ready = -Float.infinity
                 for node in 1..<n {
                     let list = before.baseAddress! + (t * n + node) * k
-                    for (offset, cost) in inside.values.enumerated() {
+                    for (offset, cost) in (nodes[node].isDah ? inside.values : hesitant).enumerated() {
                         let start = t - inside.first - offset
                         if start < 0 { break }
                         guard hasAfter[start * n + node] else { continue }
@@ -202,18 +227,20 @@ extension KeyingReader {
         while at >= 0 { chain.append(steps[at]); at = Int(steps[at].back) }
         chain.reverse()
         var elements: [KeyingElement] = [], starts: [Int] = [], letters: [Letter] = []
-        for (index, mark) in chain.enumerated() {
-            let start = Int(mark.start), end = Int(mark.end), next = index + 1 < chain.count ? Int(chain[index + 1].start) : count
-            let quiet = max(end + 1, min(next, end + Int(fist.letterGap / step)))
+        for (index, step) in chain.enumerated() {
+            let start = Int(step.start), end = Int(step.end), next = index + 1 < chain.count ? Int(chain[index + 1].start) : count
+            let quiet = max(end + 1, min(next, end + Int(fist.letterGap / Double(g))))
             let silence = min(count, quiet), against = ups[end] - ups[start] + downs[silence] - downs[end]
-            elements.append(KeyingElement(mark: Double((end - start) * g), gap: Double(max(1, next - end) * g),
+            // A dit cut short was sent in full, so it says nothing about the operator's timing.
+            let mark = end - start < dit.first ? fist.dit : Double((end - start) * g)
+            elements.append(KeyingElement(mark: mark, gap: Double(max(1, next - end) * g),
                                           markSupport: (sums[end] - sums[start]) / Float((end - start) * g),
                                           gapSupport: end < count ? (sums[end] - sums[min(count, quiet)]) / Float((quiet - end) * g) : 0,
                                           against: against, evidence: against + downs[end] - downs[start] + ups[silence] - ups[end]))
             starts.append(start * g)
-            if mark.letter >= 0 {
-                letters.append(Letter(text: MorseCode.allPatterns[Int(mark.letter)].text, end: index + 1, spaceAfter: mark.spaced,
-                                      extra: mark.extra < 0 ? nil : Int(mark.extra)))
+            if step.letter >= 0 {
+                letters.append(Letter(text: MorseCode.allPatterns[Int(step.letter)].text, end: index + 1, spaceAfter: step.spaced,
+                                      extra: step.extra < 0 ? nil : Int(step.extra)))
             }
         }
         return (elements, starts, letters)

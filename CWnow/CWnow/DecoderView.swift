@@ -11,17 +11,37 @@ import SwiftData
 struct DecoderView : View {
     @State private var receiver = CWReceiver.shared
     @Binding var recvSelection: TextSelection?
+    /// Shows for a moment that the text was copied.
+    @State private var isCopied = false
+
+    /// Whether any text is selected, rather than only the insertion point placed.
+    private var hasSelection: Bool {
+        switch recvSelection?.indices {
+        case .selection(let range): !range.isEmpty
+        case .multiSelection(let ranges): !ranges.isEmpty
+        default: false
+        }
+    }
+
     var body : some View {
         HStack(alignment: .top) {
             VStack(spacing: 10) {
                 Text("Decoded:")
                 Button("Clear") {
-                    receiver.text = ""
+                    receiver.clearAll()
                 }
+                .help("Clears the decoded text and every station's row.")
+                Button(isCopied ? "Copied" : "Copy") {
+                    copy()
+                }
+                .disabled(receiver.text.isEmpty)
+                .help("Copies all of the decoded text.")
             }
             VStack(spacing: 4) {
                 TextEditor(text:$receiver.text, selection:$recvSelection)
                     .onChange(of: receiver.text) {
+                        // That would drop what is selected, before it can be copied.
+                        guard !hasSelection else { return }
                         // Moving the insertion point keeps the newest text in view.
                         recvSelection = TextSelection(insertionPoint: receiver.text.endIndex)
                     }
@@ -31,6 +51,16 @@ struct DecoderView : View {
                     .frame(height:200)
                     .border(.primary, width:1)
             }
+        }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        guard NSPasteboard.general.setString(receiver.text, forType: .string) else { return }
+        isCopied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            isCopied = false
         }
     }
 }

@@ -100,6 +100,16 @@ public actor FTX1 {
         return 300 + step * 10
     }
 
+    /// The power setting in watts, not what is really sent. Nil if the reply is not understood.
+    public func powerSetting() async throws -> Int? {
+        // After a digit that tells which amplifier is in use.
+        Int(try await connection().query("PC").dropFirst())
+    }
+
+    public func signalStrength() async throws -> Double? {
+        Int(try await connection().query("SM0")).map(SMeter.yaesu)
+    }
+
     /// Sends any CAT read command, without its semicolon, and returns the reply's parameters.
     public func query(_ command: String) async throws -> String {
         try await connection().query(command)
@@ -143,7 +153,7 @@ public actor FTX1 {
     ///
     /// The first message on a connection is preceded by a check of the radio's settings, which
     /// corrects those that would stop Morse code from going out and reports to `onAudit`. The text goes through keyer memory `memory`, replacing what
-    /// is there, in parts of up to 50 characters with a return to receive between parts.
+    /// is there, in parts of up to 49 characters with a return to receive between parts.
     /// Cancelling the task stops sending at once. Each part has its own time limit, a little
     /// over its expected length, in place of `transmitLimit`.
     ///
@@ -204,7 +214,7 @@ public actor FTX1 {
             audit.warnings.append("TX clarifier is on" + (offset.map { String(format: " (%+d Hz)", $0) } ?? ""))
         }
         // The first digit says which unit is in use.
-        if let power = try? await connection.query("PC") { audit.watts = Int(power.dropFirst()) }
+        audit.watts = (try? await powerSetting()) ?? nil
         return audit
     }
 
@@ -241,7 +251,8 @@ public actor FTX1 {
                 throw error
             }
             try await connection.stopKeyer()
-            guard reading.power > 0 else { throw FTX1Error.noOutput }
+            // A lone E or T may be over before the meter is read.
+            guard reading.power > 0 || duration < 0.6 else { throw FTX1Error.noOutput }
         }
     }
 
@@ -257,8 +268,11 @@ public actor FTX1 {
         return latest
     }
 
+    /// A keyer memory holds 50 characters, but the radio needs one for the end mark: it drops the 50th without an error.
+    static let keyerMemoryLength = 49
+
     /// Checks the text and divides it, between words where possible.
-    static func messageParts(_ text: String, longest: Int = 50) throws -> [String] {
+    static func messageParts(_ text: String, longest: Int = keyerMemoryLength) throws -> [String] {
         let words = text.uppercased().split(whereSeparator: \.isWhitespace).map(String.init)
         let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/?.,=+-")
         let bad = Set(words.joined()).subtracting(allowed)

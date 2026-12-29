@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CWnow for Mac</title>
+<meta name="description" content="CWnow is a Mac app for amateur radio. It turns the Morse code your radio receives into text, and sends what you type as Morse code.">
+<link rel="icon" href="web/icon.png">
+<link rel="canonical" href="https://wonderly.org/cwnow/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CWnow">
+<meta property="og:url" content="https://wonderly.org/cwnow/">
+<meta property="og:title" content="CWnow: read and send Morse code on your Mac">
+<meta property="og:description" content="Turns the Morse code your amateur radio receives into text, and sends what you type as Morse code.">
+<meta property="og:image" content="https://wonderly.org/cwnow/web/share.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The CWnow window with decoded Morse code and a picture of the station W5GGW">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#10141b);--ink:light-dark(#14181f,#eef1f6);--soft:light-dark(#4c5563,#aeb8c7);--line:light-dark(#cfd6e0,#36404f);
+--red:light-dark(#ffdcda,#4a1f20);--blue:light-dark(#c3ddfb,#17365c);--green:light-dark(#d5f0d8,#18402a);--link:light-dark(#0b57c2,#8fc1ff)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding:clamp(36px,5vw,72px) max(5vw,16px)}
+.in{max-width:1160px;margin:0 auto}
+h1{font-size:clamp(36px,5.4vw,60px);line-height:1.05;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+h2{font-size:clamp(27px,3.4vw,38px);line-height:1.12;letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:19px;margin:0 0 4px}
+p{margin:0 0 14px;max-width:66ch}
+a{color:var(--link)}
+img{max-width:100%;height:auto;display:block}
+code{font:600 .93em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.hero{background:linear-gradient(160deg,#1c6fd6,#0c3d92);color:#fff;padding-bottom:0}
+.hero .top{display:flex;align-items:center;gap:12px;font-weight:700;font-size:20px;margin-bottom:clamp(24px,4vw,48px);flex-wrap:wrap}
+.hero .top img{width:52px}
+.hero nav{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 20px;font-size:16px;font-weight:500}
+.hero nav a{color:#fff;padding:8px 0}
+.hero p{font-size:clamp(18px,1.7vw,21px);max-width:60ch}
+.shot{border-radius:14px;box-shadow:0 14px 40px #0006;border:1px solid #0003}
+.hero .shot{margin-top:32px;width:100%;border-radius:22px 22px 0 0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 48px}
+.gap{margin-top:32px}
+.red{background:var(--red)}.blue{background:var(--blue)}.green{background:var(--green)}
+dl{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);margin:24px 0 0;border-top:1px solid color-mix(in srgb,var(--ink) 30%,transparent)}
+dt,dd{margin:0;padding:12px 16px 12px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 30%,transparent)}
+dt.tx,dt.wait{padding-left:12px;font-weight:600;color:#fff}
+dt.tx{background:#c3201b}dt.wait{background:#a84f00}
+dd.pad{padding-left:16px}
+ol{padding-left:1.3em;margin:0;max-width:66ch}li{margin-bottom:10px;padding-left:4px}
+.warn{border:2px solid currentColor;border-radius:12px;padding:16px 20px;margin-top:24px}
+.warn p:last-child{margin:0}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
+a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.hero nav{margin-left:0;width:100%}dl{grid-template-columns:minmax(0,1fr)}dt{border-bottom:0;padding-bottom:0;font-weight:600}dt.tx,dt.wait{padding-bottom:12px}dd,dd.pad{padding-top:4px;padding-left:0}.hero .shot{border-radius:12px 12px 0 0}}
+</style>
+</head>
+<body>
+
+<header class="band hero"><div class="in">
+  <div class="top"><img src="web/icon.png" alt="" width="52" height="52">CWnow
+    <nav aria-label="Sections"><a href="#receive">Receive</a><a href="#send">Send</a><a href="#log">Log</a><a href="#radios">Radios</a><a href="#start">Get started</a><a href="#privacy">Privacy</a></nav>
+  </div>
+  <h1>Read and send Morse code on your Mac</h1>
+  <p>CWnow connects to your amateur radio over USB. It turns the Morse code (CW) you receive into text, and sends the text you type as Morse code. If you can't copy code by ear, for whatever reason, it helps you get on the air and hold a real conversation.</p>
+  <img class="shot" src="web/decode.jpg" width="1800" height="1144" alt="The CWnow window: messages to send at the top, decoded text and a picture of the station W5GGW in the middle, and a row for each station heard below, with its callsign, tone and speed.">
+</div></header>
+
+<main>
+<section class="band green" id="receive"><div class="in">
+  <h2>Follow several stations at once</h2>
+  <p>CWnow decodes up to 8 stations within the radio's passband. Each gets its own row, with its callsign, tone, speed and what it sent.</p>
+  <div class="two gap">
+    <div><h3>Made for real signals</h3><p>Signals fade, and people send by hand with uneven timing. CWnow follows each sender's own rhythm, from about 6 to 50 words per minute.</p></div>
+    <div><h3>It corrects itself</h3><p>Text appears about a second after it was sent. As more arrives, CWnow reads the last few words again, so they may still change.</p></div>
+  </div>
+</div></section>
+
+<section class="band blue"><div class="in">
+  <h2>You can see how sure it is</h2>
+  <p>No decoder is right every time. CWnow marks what it doubts, so you know what to ask for again.</p>
+  <dl>
+    <dt><code>CAPITALS</code></dt><dd>Read with confidence</dd>
+    <dt><code>small letters</code></dt><dd>Doubtful</dd>
+    <dt><code>W1ABC(?)</code></dt><dd>A callsign that may be wrong</dd>
+    <dt><code>‖</code></dt><dd>The station stopped sending here</dd>
+  </dl>
+</div></section>
+
+<section class="band red" id="send"><div class="in">
+  <h2>Two ways to send</h2>
+  <div class="two">
+    <div><h3>Saved messages</h3><p>Keep up to 10 messages, each with its own Send button. With <b>Wait for turn</b> on, a message is held until the other station stops, for up to 15 seconds.</p></div>
+    <div><h3>Type to Send</h3><p>Type, and words go out as you finish them, for a quick back-and-forth. Choose whether they go at each space or when you press Return. Esc stops sending.</p></div>
+  </div>
+  <img class="shot gap" loading="lazy" src="web/send.jpg" width="1600" height="316" alt="The event menu, the Type to Send box and three saved messages. The third is red because it is being sent, and its button says Stop.">
+  <dl>
+    <dt class="tx">Red row</dt><dd class="pad">The message is being sent</dd>
+    <dt class="wait">Orange row</dt><dd class="pad">The message is waiting for its turn</dd>
+  </dl>
+  <p class="gap">CWnow matches the speed of the station you are answering, up to a limit you set. Calls to anyone (CQ) go out at that limit.</p>
+
+  <h3 class="gap">Messages that fill themselves in</h3>
+  <p>Put these in a message and CWnow replaces them when it sends.</p>
+  <dl>
+    <dt><code>&lt;call&gt;</code></dt><dd>The callsign of the station you are answering</dd>
+    <dt><code>&lt;rst&gt;</code></dt><dd>A signal report on what they last sent</dd>
+    <dt><code>&lt;mycall&gt; &lt;name&gt; &lt;qth&gt; &lt;state&gt; &lt;zone&gt;</code></dt><dd>Your callsign, name, location, state and CQ zone, entered once in Settings</dd>
+    <dt><code>&lt;rig&gt; &lt;antenna&gt; &lt;powerout&gt;</code></dt><dd>Your radio, antenna and power</dd>
+    <dt><code>&lt;num&gt; &lt;+num&gt; &lt;lastnum&gt;</code></dt><dd>The contact number for contests. <code>&lt;+num&gt;</code> also counts up once sent, and <code>&lt;lastnum&gt;</code> repeats the last one</dd>
+    <dt><code>&lt;time&gt;</code></dt><dd>The hour in UTC, such as <code>15UTC</code></dd>
+  </dl>
+
+  <h3 class="gap">Help with contests and events</h3>
+  <p>Choose an event, such as SST, MST, CWT, NAQP, WPX, CQ WW, RAC or Parks on the Air, and CWnow can set up the usual messages for it. When it hears one of them being called, it offers to switch. Choose None to get your own messages back.</p>
+  <p><b>Entering a contest?</b> Check its rules first. Some put anyone using a CW decoder in an assisted category.</p>
+</div></section>
+
+<section class="band" id="log"><div class="in two">
+  <div>
+    <h2>Click a callsign to log it</h2>
+    <p>The date, frequency, mode and callsign are filled in, and the comment holds what you both sent. Change anything before you save.</p>
+    <p>CWnow looks up the station too. For US callsigns it can show a name and location without an account. With a QRZ login, it can look up other countries and show a picture where there is one.</p>
+    <p>You can also store a frequency along with its messages, and click it later to go back.</p>
+  </div>
+  <img class="shot" loading="lazy" src="web/log.jpg" width="842" height="446" alt="The log form, with the callsign W5GGW and both sides of the contact already in the comment.">
+</div></section>
+
+<section class="band blue" id="radios"><div class="in">
+  <h2>Radios</h2>
+  <p><b>Only the Yaesu FTX-1 has been tested with a real radio.</b> The others were built from the makers' documents and tried against a simulated radio, so treat them as experiments. Transmitting stays off for them until you allow it.</p>
+  <dl>
+    <dt>Yaesu</dt><dd><b>FTX-1 (tested)</b>, FT-710, FT-991A, FT-991, FT-891, FTDX10, FTDX101D/MP, FTDX3000</dd>
+    <dt>Icom</dt><dd>IC-7300, IC-7300MK2, IC-705, IC-7610, IC-9700, IC-7100, IC-7600, IC-7850/7851. Receive and tune only: IC-7200</dd>
+    <dt>Kenwood</dt><dd>TS-590S, TS-590SG, TS-890S, TS-990S, TS-480</dd>
+    <dt>Elecraft</dt><dd>K3/K3S, K4, KX2/KX3</dd>
+    <dt>QRP Labs</dt><dd>QMX</dd>
+    <dt>Xiegu</dt><dd>Receive and tune only: X6100, X6200, G90, X5105</dd>
+  </dl>
+</div></section>
+
+<section class="band" id="start"><div class="in two">
+  <div>
+    <h2>Get started with an FTX-1</h2>
+    <p>You need a Mac with macOS 15 (Sequoia) or later, and an amateur radio license to transmit.</p>
+    <ol>
+      <li>Connect the radio by USB, turn it on and choose a CW mode.</li>
+      <li>Open CWnow. Allow microphone access when macOS asks: that is how it gets the radio's audio.</li>
+      <li>Wait for the status line to show your frequency. CWnow finds the FTX-1 by itself.</li>
+      <li>Open <b>Settings</b> and fill in <b>My Station</b>.</li>
+      <li>Tune to a CW signal and watch the text appear.</li>
+    </ol>
+    <p class="gap">With another radio, choose it in Settings first, along with its port, audio input and speed.</p>
+  </div>
+  <div>
+    <h2>Before you transmit</h2>
+    <div class="warn">
+      <p><b>On Yaesu radios, sending replaces keyer memory 3.</b> It is not put back, so move anything you want to keep.</p>
+      <p><b>First time with a radio?</b> Use a dummy load and low power, send something short, and try Stop.</p>
+      <p><b>Watch power and SWR.</b> CWnow shows them for the FTX-1 only. With other radios, watch the radio's meters.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band green" id="privacy"><div class="in">
+  <h2>What stays on your Mac, and what doesn't</h2>
+  <div class="two">
+    <div><h3>Kept on your Mac</h3><p>Your log, messages and settings, plus the last two hours of received audio and a record of what was decoded and sent. The recordings are there so you can check doubtful copy.</p></div>
+    <div><h3>Sent over the internet</h3><p>To look up a station, CWnow sends its callsign to callook.info or QRZ.com. If you enter a QRZ login, the password is kept in your Mac's keychain and sent only to QRZ.</p></div>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="in">
+  <p>CWnow is open source under the MIT License. Copyright 2026 Gregg Wonderly. The contacts in the pictures are made up. W5GGW is the author's callsign, shown with the author's own photo.</p>
+</div></footer>
+</body>
+</html>

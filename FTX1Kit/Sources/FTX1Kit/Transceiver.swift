@@ -10,6 +10,8 @@ public protocol Transceiver: Actor {
     func tune(to hertz: Int, mode: FTX1Mode?) async throws
     /// The tone a zero-beat signal has in the receive audio, in Hz.
     func cwPitch() async throws -> Int
+    /// The S-meter now, in S units; 10 dB over S9 is 9 + 10/6. Nil if this radio's meter is not known.
+    func signalStrength() async throws -> Double?
     func startReceiving(channel: AudioChannel) async throws -> AsyncStream<AudioChunk>
     /// Passes on a command from another program. Only for radios with text commands.
     func relay(_ command: String) async throws -> String
@@ -19,6 +21,27 @@ public protocol Transceiver: Actor {
 }
 
 extension FTX1: Transceiver {}
+
+enum SMeter {
+    /// What Yaesu's meter reads at S0, S1 and so on up to S9, and at 20, 40 and 60 dB more.
+    private static let yaesu: [(reading: Double, units: Double)] = [
+        (0, 0), (12, 1), (27, 2), (40, 3), (55, 4), (65, 5), (80, 6), (95, 7), (112, 8), (130, 9),
+        (172, 9 + 20.0 / 6), (220, 9 + 40.0 / 6), (255, 19),
+    ]
+
+    static func yaesu(_ reading: Int) -> Double {
+        let value = Double(min(max(reading, 0), 255))
+        let next = max(1, yaesu.firstIndex { $0.reading >= value } ?? 1)
+        let low = yaesu[next - 1], high = yaesu[next]
+        return low.units + (value - low.reading) / (high.reading - low.reading) * (high.units - low.units)
+    }
+
+    /// Icom gives S9 as 120, and 60 dB more as 241.
+    static func icom(_ reading: Int) -> Double {
+        let value = Double(reading)
+        return value <= 120 ? value / 120 * 9 : 9 + (value - 120) / 121 * 10
+    }
+}
 
 /// The kinds of radio that can be chosen.
 public enum RadioModel: String, CaseIterable, Sendable, Codable, Identifiable {

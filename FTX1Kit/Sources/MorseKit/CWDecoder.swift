@@ -29,6 +29,8 @@ public struct CWDecoder: Sendable {
         set { pileup.expectedCalls = newValue }
     }
 
+    public static func isCallsign(_ word: String) -> Bool { CWLanguage.looksLikeCallsign(word) }
+
     /// The callsign a message to be sent gives as the sender's own: after DE, or the last in a CQ.
     public static func sender(of message: String) -> String? {
         let words = message.uppercased().split(whereSeparator: \.isWhitespace).map(String.init)
@@ -48,6 +50,9 @@ public struct CWDecoder: Sendable {
     /// The station sending right now, or a moment ago. Nil in any pause longer than one between words, when
     /// somebody listening may well know that the over has ended.
     public var stationKeying: Int? { current.flatMap { pileup.silence(onToneOf: $0) ?? 1 < 0.8 ? $0 : nil } }
+
+    /// How far a station's signal stands above the noise, in dB. See `StrengthLog`.
+    public func signalToNoise(of station: Int) -> Double? { pileup.signalToNoise(onToneOf: station) }
 
     /// Whether this station, or whoever took over on its tone, has yet to finish.
     public func isSending(_ station: Int) -> Bool {
@@ -183,7 +188,8 @@ public struct CWDecoder: Sendable {
         guard let current, let voice = pileup.reading(of: current) else { return "" }
         let done = passedOn[current] ?? 0
         let whole = voice.finished + voice.tentative
-        return Turns.lines(everything ? whole : String(whole.prefix(done)), pauses: voice.pauses, from: max(0, done - lineLength))
+        return Turns.lines(everything ? whole : String(whole.prefix(done)), pauses: voice.pauses, from: max(0, done - lineLength),
+                           unsigned: pileup.label(of: current))
     }
 
     private mutating func endLine() -> String {

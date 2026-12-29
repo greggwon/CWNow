@@ -10,36 +10,50 @@ public struct PileupDecoder: Sendable {
         static let signerStep = 1_000_000
         public var toneFrequency: Double
         public var wordsPerMinute: Double?
+        /// What it seems to be sent with. Nil if not known yet.
+        public var keying: Keying?
         /// Everything it has sent, with a line break after each over. The newest few words may still be corrected.
         public var text: String
         public var isHeard: Bool
         /// Who signed this text with DE.
         public var sender: String?
+        /// Who this may be, if it has not given its callsign clearly: whom the other station on its tone calls, or a guess.
+        public var likelyCallsign: String?
 
         /// How much of the text the user has cleared. Callsigns in it no longer count.
         var cleared = 0
 
-        /// The station's own callsign: the one it signed with, or else the one it gave most often after DE, CQ or POTA,
-        /// or with nothing else, as in answer to a CQ. Any other callsign it sent is somebody else's.
+        public init(id: Int, toneFrequency: Double, wordsPerMinute: Double? = nil, keying: Keying? = nil, text: String,
+                    isHeard: Bool, sender: String? = nil, likelyCallsign: String? = nil) {
+            self.id = id
+            self.toneFrequency = toneFrequency
+            self.wordsPerMinute = wordsPerMinute
+            self.keying = keying
+            self.text = text
+            self.isHeard = isHeard
+            self.sender = sender
+            self.likelyCallsign = likelyCallsign
+        }
+
+        /// How much the user is likely to want to answer this station rather than another heard at about the same time:
+        /// 2 if it calls the user, 1 if it calls CQ, and 0 for anybody else, such as somebody else who answers that CQ.
+        /// - Parameter own: the user's callsigns.
+        public func priority(for own: Set<String>) -> Int {
+            let words = text.suffix(300).split(whereSeparator: \.isWhitespace).suffix(25).map { CWLanguage.withoutDoubt(String($0)) }
+            // Not if it has called somebody else or CQ since.
+            let isToUser = words.lastIndex(where: own.contains).map { index in
+                !words[index...].contains { $0 == "CQ" || CWLanguage.looksLikeCallsign($0) && !own.contains($0) && $0 != callsign && $0 != likelyCallsign }
+            }
+            return isToUser == true ? 2 : words.contains { $0 == "CQ" || OwnCallsign.isContest($0) } ? 1 : 0
+        }
+
+        /// The station's own callsign: the one it signed with, or else the one that `OwnCallsign` finds.
         public var callsign: String? {
             if let sender, cleared == 0 { return sender }
-            var votes: [String: Int] = [:]
-            for line in StationBoard.rest(of: text, after: cleared).split(whereSeparator: \.isNewline) {
-                let over = line.split(whereSeparator: \.isWhitespace).map(String.init)
-                let calls = over.map(CWLanguage.withoutDoubt), areCalls = calls.map(CWLanguage.looksLikeCallsign)
-                let isOnlyCalls = areCalls.allSatisfy { $0 }
-                var isOwn = false
-                for (index, call) in calls.enumerated() {
-                    if areCalls[index] {
-                        if isOwn || isOnlyCalls { votes[call, default: 0] += (isOwn ? 3 : 1) * (call == over[index] ? 2 : 1) }
-                    } else {
-                        isOwn = ["DE", "CQ", "POTA", "SOTA"].contains(call) || isOwn && ["TEST", "DX"].contains(call)
-                    }
-                }
-            }
+            let own = OwnCallsign(String(StationBoard.rest(of: text, after: cleared)))
             // The whole call, if it signed only part of it here.
-            if let sender, votes.keys.contains(where: { sender.hasPrefix($0) }) { return sender }
-            return votes.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
+            if let sender, own.heard.contains(where: { sender.hasPrefix($0) }) { return sender }
+            return own.call
         }
     }
 
@@ -51,7 +65,7 @@ public struct PileupDecoder: Sendable {
                 (voice, isHeard: voice.id == channel.current && channel.threshold.hasSignal)
             }
         }
-        return all.sorted { $0.0.lastHeard > $1.0.lastHeard }.prefix(maxStations)
+        var stations = all.sorted { $0.0.lastHeard > $1.0.lastHeard }.prefix(maxStations)
             .flatMap { voice, isHeard in
                 // Several people may take turns on this tone. Each who signs gets a place of their own,
                 // and what nobody signed keeps the first.
@@ -60,10 +74,59 @@ public struct PileupDecoder: Sendable {
                     if part.sender != nil { signers += 1 }
                     return Station(id: part.sender == nil ? voice.id : voice.id + signers * Station.signerStep, toneFrequency: voice.pitch,
                                    wordsPerMinute: voice.timing.unit.map { 1.2 / ($0 * bank.hopSeconds) },
+                                   keying: Keying(voice.timing.habits),
                                    text: part.text, isHeard: isHeard && part.isLatest, sender: part.sender)
                 }
             }
             .sorted { ($0.toneFrequency, $0.id) < ($1.toneFrequency, $1.id) }
+        for index in stations.indices where stations[index].callsign == nil {
+            let guess = OwnCallsign(stations[index].text).guess
+            stations[index].likelyCallsign = guess.flatMap { expectedCalls.contains($0) ? nil : $0 }
+            // Better is what the other calls it, if there are just the two of them.
+            let others = stations.indices.filter { $0 != index && abs(stations[$0].toneFrequency - stations[index].toneFrequency) < Self.sameContact }
+            guard others.count == 1, let own = stations[others[0]].callsign else { continue }
+            if let partner = Self.partner(of: own, in: stations[others[0]].text), !expectedCalls.contains(partner) {
+                stations[index].likelyCallsign = partner
+            } else if stations[index].likelyCallsign == own {
+                stations[index].likelyCallsign = nil
+            }
+        }
+        return stations
+    }
+
+    /// People in contact are within this many hertz, or they would not hear each other well.
+    private static let sameContact = 20.0
+
+    /// Whom a station called last, as in `W0VTT DE W7RF`.
+    static func partner(of call: String, in text: String) -> String? {
+        let words = text.split(whereSeparator: \.isWhitespace).map { CWLanguage.withoutDoubt(String($0)) }
+        for index in words.indices.dropFirst().dropLast().reversed() where words[index] == "DE" {
+            let other = words[index - 1]
+            // The end of the signature may have a K run together with it.
+            if words[index + 1].hasPrefix(call) || call.hasPrefix(words[index + 1]), other != call, CWLanguage.looksLikeCallsign(other) { return other }
+        }
+        return nil
+    }
+
+    /// Corrects a doubtful callsign in the last line or two that is one letter off from one that somebody else sent
+    /// clearly just after. It remains doubtful, and the text as long as it was. Nil if there is none.
+    static func corrected(_ text: String, to call: String) -> String? {
+        let ends = text.indices.reversed().lazy.filter { text[$0].isNewline }.prefix(2)
+        let start = ends.count == 2 ? text.index(after: ends.last!) : text.startIndex
+        for word in text[start...].split(whereSeparator: \.isWhitespace) where word.hasSuffix(CWLanguage.doubt) {
+            let shown = CWLanguage.withoutDoubt(String(word))
+            guard shown.count == call.count, zip(shown, call).count(where: { $0 != $1 }) == 1 else { continue }
+            return text.replacingCharacters(in: word.startIndex..<word.endIndex, with: call + CWLanguage.doubt)
+        }
+        return nil
+    }
+
+    /// What to call whoever sends on a tone without having signed, if there are others.
+    func label(of id: Int) -> String? {
+        let stations = stations
+        guard stations.count(where: { $0.toneID != id }) > 0, let own = stations.last(where: { $0.toneID == id && $0.sender == nil }) else { return nil }
+        if let call = own.callsign { return call }
+        return own.likelyCallsign.map { $0 + CWLanguage.doubt } ?? "\(Int(own.toneFrequency.rounded())) Hz"
     }
 
     /// The station most worth following: the strongest sending now, but whoever is being
@@ -104,6 +167,14 @@ public struct PileupDecoder: Sendable {
         return nil
     }
 
+    /// How far the key-down level on a station's tone stands above the noise beside it, in dB.
+    func signalToNoise(onToneOf id: Int) -> Double? {
+        guard let channel = channels.first(where: { $0.voices.contains { $0.id == id } }), bank.hops > lookahead else { return nil }
+        let noise = bank.noise(around: channel.band, ago: lookahead)
+        guard noise > 0, channel.amplitude > 0 else { return nil }
+        return 20 * log10(Double(channel.amplitude / noise))
+    }
+
     /// One station's sending. Stations calling on the same tone are still a few hertz apart,
     /// and each holds its pitch to within a hertz.
     private struct Voice: Sendable {
@@ -114,6 +185,12 @@ public struct PileupDecoder: Sendable {
         /// How much the pitch varies from one group of marks to the next.
         var wander = 0.0
         var marks = 0
+        /// How long its dahs are, in hops, once some were heard clearly.
+        var dah: Double?
+        /// The length of the last dahs on this pitch, if they were not like its own.
+        var strangeDah: Double?
+        /// How many groups of marks came since the last pause long enough for somebody else to take over.
+        var groups = 0
         var timing: MorseTiming
         var finished = ""
         var lastHeard: Int
@@ -138,6 +215,33 @@ public struct PileupDecoder: Sendable {
             guard timing.pauses != pausesSeen else { return }
             pausesSeen = timing.pauses
             pauses.append(finished.count)
+        }
+
+        /// How long the dahs among these marks are, if there are two or more that agree. A fade cuts some short.
+        func dah(in runs: [Int]) -> Double? {
+            guard let unit = timing.unit else { return nil }
+            // Somebody new may send at half the speed.
+            guard let longest = runs.max().map(Double.init), longest > 1.8 * unit, longest < 7 * unit else { return nil }
+            let dahs = runs.map(Double.init).filter { $0 > 0.6 * longest }.sorted()
+            // These may be the dits of somebody slow.
+            if longest < 2.3 * unit, dahs.count == runs.count { return nil }
+            guard dahs.count >= 2, dahs.last! - dahs.first! <= max(1, 0.06 * dahs.last!) else { return nil }
+            return dahs.reduce(0, +) / Double(dahs.count)
+        }
+
+        /// How somebody's marks compare with its own.
+        enum Match { case same, unsure, other }
+
+        /// Two people in contact are often within a hertz or two. Then the lengths of their dahs help: a keyer makes
+        /// them all alike, and hardly any two are set to the same speed.
+        func match(pitch: Double, error: Double, scatter: Double, marks: Int, dah: Double?) -> Match {
+            guard marks >= 3, error < 0.5, scatter < 0.8, self.marks >= 10, wander < 0.7 else { return .same }
+            let distance = abs(pitch - self.pitch)
+            // Of one station, 99 groups in 100 were within 1.1 Hz of each other.
+            if distance > 1.8 { return .other }
+            guard scatter < 0.4, error < 0.4 else { return .same } // Weak: some of its dahs may be cut short.
+            guard let dah, let own = self.dah, abs(log(dah / own)) > 0.1, Keying(timing.habits) != .hand else { return .same }
+            return distance > 0.7 ? .other : .unsure
         }
 
         /// Noise has no steady pitch, and reads mostly as E, T and I.
@@ -179,6 +283,10 @@ public struct PileupDecoder: Sendable {
         var pitches: [(frequency: Double, error: Double)] = []
         var heldMarks = 0
         var heldMarkHops = 0
+        /// The silence before them, in hops.
+        var heldAfter = 0
+        /// How long each of them was.
+        var heldRuns: [Int] = []
     }
 
     private var bank: ToneBank
@@ -276,10 +384,12 @@ public struct PileupDecoder: Sendable {
             let run = channels[index].run
             if down, !channels[index].isHolding, run >= longPause || channels[index].current == nil {
                 channels[index].isHolding = true
+                channels[index].heldAfter = run
             }
             if !down, channels[index].isHolding {
                 channels[index].heldMarks += 1
                 channels[index].heldMarkHops += run
+                channels[index].heldRuns.append(run)
                 if let pitch = bank.pitch(band, ago: ago + 1, length: run) { channels[index].pitches.append(pitch) }
             }
             channels[index].isMark = down
@@ -307,6 +417,18 @@ public struct PileupDecoder: Sendable {
             let new = channels[index].voices[voice].timing.advance(evidence: evidence)
             if !new.isEmpty {
                 channels[index].voices[voice].finish(new)
+                let id = channels[index].voices[voice].id
+                // An answer usually starts with the callsign of whoever just called.
+                for call in channels[index].voices[voice].timing.sureCalls.subtracting(overheardCalls) {
+                    for other in channels.indices {
+                        for caller in channels[other].voices.indices where channels[other].voices[caller].id != id
+                            && Double(bank.hops - channels[other].voices[caller].lastHeard) * bank.hopSeconds < 20 {
+                            if let better = Self.corrected(channels[other].voices[caller].finished, to: call) {
+                                channels[other].voices[caller].finished = better
+                            }
+                        }
+                    }
+                }
                 overheardCalls.formUnion(channels[index].voices[voice].timing.sureCalls)
             }
         }
@@ -355,7 +477,9 @@ public struct PileupDecoder: Sendable {
         let held = channels[index].held
         channels[index].pitches = []
         channels[index].heldMarks = 0
+        let runs = channels[index].heldRuns
         channels[index].heldMarkHops = 0
+        channels[index].heldRuns = []
         channels[index].held = 0
         channels[index].isHolding = false
         func skip(pitch: Double? = nil, error: Double = 0) {
@@ -385,13 +509,47 @@ public struct PileupDecoder: Sendable {
             // A lone blip without a clear pitch is noise.
             if marks < 2, error > 2 { return skip(pitch: pitch, error: error) }
             let voices = channels[index].voices
-            let nearest = voices.indices.min { abs(voices[$0].pitch - pitch) < abs(voices[$1].pitch - pitch) }
+            /// How far off each is, in pitch and, if several are close, in the length of the dahs.
+            func distance(_ number: Int) -> Double {
+                let voice = voices[number]
+                guard let dah = voice.dah(in: runs), let own = voice.dah else {
+                    // Without dahs to go by, a small difference in pitch means nothing. Probably the same one goes on.
+                    return abs(voice.pitch - pitch) + (voice.id == channels[index].current ? 0 : 1)
+                }
+                return hypot(voice.pitch - pitch, min(3, 10 * abs(log(dah / own))))
+            }
+            let nearest = voices.indices.min { distance($0) < distance($1) }
             // A weak or fading signal's pitch reads less steadily, so allow for how much it has wandered.
             let tolerance = nearest.map {
                 max(3, 3 * hypot(hypot(error, voices[$0].error), min(voices[$0].wander, 1.5)))
             } ?? 0
+            let dah = nearest.flatMap { voices[$0].dah(in: runs) }
+            if let nearest {
+                let pause = Double(channels[index].heldAfter) * bank.hopSeconds
+                // Longer than between words, also at the speed of these marks.
+                let unit = max(voices[nearest].timing.unit ?? 0, Double(runs.max() ?? 0) / 3)
+                let isLong = pause > max(0.4, 8.5 * unit * bank.hopSeconds)
+                channels[index].voices[nearest].groups = isLong ? 1 : voices[nearest].groups + 1
+            }
+            var isStranger = false
             if let nearest, abs(voices[nearest].pitch - pitch) < tolerance {
-                var voice = voices[nearest]
+                switch voices[nearest].match(pitch: pitch, error: error, scatter: scatter, marks: marks, dah: dah) {
+                case .same: if dah != nil { channels[index].voices[nearest].strangeDah = nil }
+                case .other: isStranger = true
+                case .unsure:
+                    if voices[nearest].strangeDah == nil, channels[index].voices[nearest].groups > 3 {
+                        channels[index].voices[nearest].dah = dah // In the middle of an over: the same one, at another speed.
+                    } else {
+                        // Twice in a row, and alike.
+                        isStranger = voices[nearest].strangeDah.map { abs(log(dah! / $0)) < 0.05 } ?? false
+                        channels[index].voices[nearest].strangeDah = dah
+                    }
+                }
+                if isStranger { channels[index].voices[nearest].strangeDah = nil }
+            }
+            if let nearest, !isStranger, abs(voices[nearest].pitch - pitch) < tolerance {
+                var voice = channels[index].voices[nearest]
+                if let dah, voice.strangeDah == nil { voice.dah = voice.dah.map { $0 + 0.3 * (dah - $0) } ?? dah }
                 // Follow slow drift: never trust the past more than a few groups' worth.
                 let past = 1 / pow(max(voice.error, 0.3), 2), new = 1 / (error * error)
                 let share = new / (past + new)
@@ -401,7 +559,7 @@ public struct PileupDecoder: Sendable {
                 voice.marks += marks
                 channels[index].voices[nearest] = voice
                 channels[index].current = voice.id
-            } else if voices.isEmpty || (marks >= 3 && error < 1.5 && scatter < 3) {
+            } else if voices.isEmpty || isStranger || (marks >= 3 && error < 1.5 && scatter < 3) {
                 channels[index].voices.append(Voice(
                     id: nextID, pitch: pitch, error: error, wander: scatter, marks: marks,
                     timing: MorseTiming(hopSeconds: bank.hopSeconds), lastHeard: bank.hops))

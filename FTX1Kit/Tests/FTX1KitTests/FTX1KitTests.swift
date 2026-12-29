@@ -20,6 +20,20 @@ import Testing
         #expect(try await radio.isTransmitting() == false)
     }
 
+    /// The same signal was heard at 649 Hz on 14.02893 MHz in USB and on 14.02958 MHz in CW-U.
+    @Test func findsStationInCW() {
+        #expect(FTX1Mode.usb.cw(dial: 14_028_930, tone: 650) == (.cwU, 14_029_580))
+        #expect(FTX1Mode.lsb.cw(dial: 7_030_650, tone: 650) == (.cwL, 7_030_000))
+        #expect(FTX1Mode.usb.cw(dial: 14_030_000, tone: nil) == (.cwU, 14_030_000))
+        #expect(FTX1Mode.cwL.cw(dial: 7_030_000, tone: 700) == (.cwL, 7_030_000))
+    }
+
+    @Test func readsSMeter() async throws {
+        #expect(SMeter.yaesu(0) == 0 && SMeter.yaesu(12) == 1 && SMeter.yaesu(130) == 9 && SMeter.yaesu(255) == 19)
+        #expect(SMeter.icom(120) == 9 && SMeter.icom(60) == 4.5)
+        #expect(try await radio(FakeRadio()).signalStrength() == 7)
+    }
+
     @Test func rejectsOtherRadios() async throws {
         let fake = FakeRadio(id: "0761")
         await #expect(throws: FTX1Error.wrongRadio(id: "0761")) { _ = try await radio(fake) }
@@ -68,6 +82,15 @@ import Testing
             try await Task.sleep(for: .milliseconds(500))
             #expect(fake.transmit == "0")
         }
+    }
+
+    /// Text of exactly 50 characters, as on the air when the radio dropped the last one.
+    @Test func sendsTextThatJustFillsMemory() async throws {
+        let text = "EEEEE EE EEEEE EE EEE-E E/EEEE E EEEE EEE EEEEE EE"
+        #expect(text.count == 50)
+        let fake = FakeRadio()
+        try await radio(fake).sendCW(text, wordsPerMinute: 60)
+        #expect(fake.log.filter { $0.hasPrefix("KM3E") } == ["KM3" + text.dropLast(3), "KM3EE"])
     }
 
     @Test func sendsCW() async throws {
@@ -129,6 +152,7 @@ import Testing
         let audits = Mutex<[TransmitAudit]>([])
         try await radio.sendCW("E", onAudit: { audit in audits.withLock { $0.append(audit) } })
         try await radio.sendCW("E", onAudit: { audit in audits.withLock { $0.append(audit) } })
+        #expect(try await radio.powerSetting() == 5)
         let found = audits.withLock { $0 }
         #expect(found.count == 1) // Only the first message on a connection.
         #expect(found.first?.corrected == ["BK-IN on (was off)", "MOX off (was on)", "PC KEYING off (was on)",
@@ -210,6 +234,12 @@ import Testing
         let radio = try await radio(fake)
         await #expect(throws: FTX1Error.noOutput) { try await radio.sendCW("CQ") }
         #expect(fake.transmit == "0")
+    }
+
+    /// Typed words are sent one at a time, and E is over before the meter can be read.
+    @Test func sendsVeryShortWords() async throws {
+        let radio = try await radio(FakeRadio(power: "000"))
+        try await radio.sendCW("E", wordsPerMinute: 20)
     }
 
     @Test func cancellingStopsSending() async throws {
