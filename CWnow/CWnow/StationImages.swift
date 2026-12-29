@@ -94,7 +94,7 @@ class StationImages: ObservableObject {
 
     /// Whether a notification's callsign is this station's. Lookups post
     /// the callsign without an M17 module suffix ("KB2IDX" for "KB2IDX-D").
-    private func isFor(_ call: String) -> Bool {
+    nonisolated private func isFor(_ call: String) -> Bool {
         let other = call.uppercased()
         return other == callsign || callsign.hasPrefix(other + "-")
     }
@@ -174,7 +174,7 @@ class StationImages: ObservableObject {
     }
 
     /// Reload — call when new URLs may have become available (e.g. after bio images are parsed)
-    func reloadIfNeeded() {
+    nonisolated func reloadIfNeeded() {
         Task { await loadFirstImage() }
     }
 
