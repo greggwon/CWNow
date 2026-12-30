@@ -118,6 +118,7 @@ struct MorseTiming: Sendable {
 
     private mutating func reset() {
         past = habits
+        learnSpacing()
         evidence.removeAll(keepingCapacity: true)
         elements = []
         starts = []
@@ -126,6 +127,11 @@ struct MorseTiming: Sendable {
         readElements = 0
         readSilence = .none
         elementsAtSurvey = 0
+    }
+
+    private mutating func learnSpacing() {
+        guard let fist, past.letterGaps.count >= 5 else { return }
+        reader.usualSpacing = past.letterGaps.sorted()[past.letterGaps.count / 2] / fist.elementGap
     }
 
     private mutating func detect() {
@@ -172,7 +178,9 @@ struct MorseTiming: Sendable {
             readSilence = state
             finished += reread(wordEnded: state == .word)
         }
-        if state == .word, seconds > 5 || (seconds > 1.5 && elements.count > 25) {
+        // With such widely spaced letters, 1.5 seconds may be no more than the gap between two of them.
+        let isLong = seconds > max(1.5, 1.5 * current.wordGap * hopSeconds)
+        if state == .word, seconds > 5 || (isLong && elements.count > 25) {
             // The end of an over. Whoever sends next may have a different fist.
             finished += tentativeText
             reader.remember(tentativeText)
@@ -188,7 +196,9 @@ struct MorseTiming: Sendable {
         var guesses = [current]
         if elements.count < 12 || elements.count % 5 == 0 {
             guesses += [Fist(unit: current.unit), Fist(unit: current.unit, stretch: 1.7),
-                        Fist(unit: current.unit, stretch: 2.5)]
+                        Fist(unit: current.unit, stretch: 2.5),
+                        // Code practice at 5 to 13 WPM has letters at 15 WPM or more, with long gaps between them.
+                        Fist(unit: current.unit, stretch: 4), Fist(unit: current.unit, stretch: 6.3)]
         }
         let reading = reader.read(elements, startingFrom: guesses, wordEnded: wordEnded)
         var used = reading.fist
@@ -220,6 +230,7 @@ struct MorseTiming: Sendable {
 
         let end = letters[cut].end
         past = past.adding(letters[...cut], elements, fist)
+        learnSpacing()
         evidence.removeSubrange(..<max(0, starts[end] - 2))
         elements.removeSubrange(..<end)
         starts.removeSubrange(..<end)

@@ -69,6 +69,15 @@ func decode(_ samples: [Float], pitch: Double = 650) -> (text: String, decoder: 
         #expect(abs((decoder.wordsPerMinute ?? 0) / wpm - 1) < 0.12)
     }
 
+    /// Code practice from W1AW at 5 WPM, as heard on 40 m: letters at 15 WPM, 1.5 seconds apart, and 3.5 between words.
+    /// The letters were taken for words of their own: K5XYZ K came out as `K IS TU NM GE K`.
+    @Test(arguments: [(15.0, 18.75), (18, 12)])
+    func readsWidelySpacedLetters(wpm: Double, letterSpace: Double) {
+        let message = "CQ CQ DE K5XYZ K5XYZ K"
+        let (text, _) = decode(audio(message, wpm: wpm, letterSpace: letterSpace))
+        #expect(text.uppercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") == message)
+    }
+
     @Test(arguments: [470.0, 590, 650, 733, 860])
     func findsTone(pitch: Double) {
         let (text, decoder) = decode(audio(message, wpm: 20, pitch: pitch))

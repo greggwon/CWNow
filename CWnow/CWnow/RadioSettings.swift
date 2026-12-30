@@ -48,6 +48,8 @@ struct SettingsTabs : View {
                 .tabItem { Label("My Station", systemImage: "person") }
             QRZSettings()
                 .tabItem { Label("QRZ", systemImage: "photo") }
+            ScheduleSettings()
+                .tabItem { Label("Schedule", systemImage: "calendar") }
         }
     }
 }
@@ -65,7 +67,13 @@ struct StationSettings : View {
                       prompt: Text(CWReceiver.shared.radioWatts.map { "\($0)W, as the radio is set" } ?? "such as 100W"))
             TextField("State <state>", text: detail(.state), prompt: Text("two letters, such as NV"))
             TextField("CQ zone <zone>", text: detail(.zone), prompt: Text("3, 4 or 5 in most of the USA"))
-            Text("Write <mycall>, <name>, <qth>, <rig>, <antenna>, <powerout>, <state> or <zone> in a message, and this is sent in its place. <call> and <rst> stand for the station you answer. Keep these short: every letter is sent.")
+            TextField("Grid square <grid>", text: detail(.grid), prompt: Text("such as EM26 or EM26ab, for bearings"))
+            if let grid = CWReceiver.shared.ownDetails[.grid], !grid.isEmpty, Place(grid: grid) == nil {
+                Text("A grid square is two letters and two digits, and may have two more letters.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            Text("Write <mycall>, <name>, <qth>, <rig>, <antenna>, <powerout>, <state>, <zone> or <grid> in a message, and this is sent in its place. <call> and <rst> stand for the station you answer. Keep these short: every letter is sent.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -95,7 +95,7 @@ extension Item {
             ?? items.first(where: { $0.frequency == receiver.frequency && $0.mode == mode }) {
             receiver.itemToUpdate = match
         } else {
-            store(from: receiver, in: context)
+            receiver.checkMode { store(from: receiver, in: context) }
         }
     }
 
@@ -162,6 +162,22 @@ nonisolated enum Band {
         if name.hasSuffix("cm") { return name.dropLast(2) + " centimeters" }
         return name.isEmpty ? "" : name.dropLast() + " meters"
     }
+
+    /// The mode of the same kind that is customary at a frequency in Hz: the lower sideband up to 40 meters,
+    /// but the upper one on 60 meters and from 30 meters up. Nil outside the bands and for other modes.
+    static func usualMode(like mode: RadioMode, at frequency: Int64) -> RadioMode? {
+        let name = name(for: frequency)
+        guard !name.isEmpty else { return nil }
+        let isLower = frequency < 10_000_000 && name != "60m"
+        switch mode {
+        case .CWL, .CWU: return isLower ? .CWL : .CWU
+        case .LSB, .USB: return isLower ? .LSB : .USB
+        default: return nil
+        }
+    }
+
+    /// From the lowest up.
+    static var names: [String] { bands.map(\.name) }
 
     private static let bands: [(name: String, kilohertz: ClosedRange<Double>)] = [
         ("160m", 1800...2000), ("80m", 3500...4000), ("60m", 5250...5450), ("40m", 7000...7300),

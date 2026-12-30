@@ -1,0 +1,207 @@
+//
+//  PotaSotaView.swift
+//  CWnow
+//
+//  Created by gregg on 12/29/26.
+//
+
+import SwiftUI
+import SwiftData
+import FTX1Kit
+
+struct PotaSotaView : View {
+    @State private var store = SpotStore.shared
+    @State private var receiver = CWReceiver.shared
+    var body : some View {
+        // Every minute, for how long ago each was reported.
+        TimelineView(.everyMinute) { timeline in
+            VStack(spacing:4) {
+                if let error = receiver.tuneError {
+                    Text("Not tuned: \(error)")
+                        .foregroundStyle(.red)
+                }
+                if receiver.ownPlace == nil {
+                    Text("For bearings and distances, enter your grid square in Settings > My Station.")
+                        .foregroundStyle(.secondary)
+                }
+                SpotList(title: "Parks on the Air: CW", spots: store.spots, updated: store.updated, problem: store.problem,
+                         now: max(timeline.date, store.updated ?? .distantPast))
+            }.padding(4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Ends when another tab is chosen.
+        .task { await store.follow() }
+        .task { await receiver.findOwnGrid() }
+    }
+}
+
+/// A box of spots, sorted and limited to a band as the user chooses.
+struct SpotList : View {
+    let title: String
+    let spots: [Spot]
+    let updated: Date?
+    let problem: String?
+    let now: Date
+    @State private var receiver = CWReceiver.shared
+    @AppStorage("spots.nearestFirst") private var nearestFirst = false
+    /// Such as `40m`. Empty for all.
+    @AppStorage("spots.band") private var band = ""
+    var body : some View {
+        VStack(spacing:4) {
+            Text(title)
+                .font(.title)
+                .foregroundColor(.accentColor)
+            HStack {
+                Picker("Sort by", selection: $nearestFirst) {
+                    Text("Newest").tag(false)
+                    Text("Nearest").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .disabled(receiver.ownPlace == nil)
+                Picker("Band", selection: $band) {
+                    Text("All").tag("")
+                    ForEach(bands, id: \.self) { Text($0).tag($0) }
+                }
+                .fixedSize()
+            }
+            HStack {
+                if let updated {
+                    Text("\(band.isEmpty ? "" : "\(shown.count) of ")\(spots.count) on the air, as of \(updated.formatted(date: .omitted, time: .shortened))")
+                        .foregroundStyle(.secondary)
+                }
+                if let problem {
+                    Text("Not up to date: \(problem)")
+                        .foregroundStyle(.red)
+                }
+            }
+            .font(.caption)
+
+            RoundedRectangle(cornerRadius: 2)
+                .frame(height:2)
+                .padding(.horizontal, 8)
+            ScrollView {
+                if shown.isEmpty {
+                    Text(updated != nil ? "No CW stations are reported now\(band.isEmpty ? "" : " on \(band)")" : problem == nil ? "Looking for spots…" : "")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth:.infinity)
+                }
+                ForEach(shown) { spot in
+                    SpotView(spot: spot, now: now)
+                        .padding(4)
+                        .background(Gradient(colors:[.green.opacity(0.3),.yellow.opacity(0.2)]))
+                        .cornerRadius(6)
+                }
+            }
+        }
+        .padding(4)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(.primary, lineWidth: 1)
+        }
+    }
+
+    /// Those with a station now, and the one chosen, from the lowest up.
+    private var bands: [String] {
+        let present = Set(spots.map { Band.name(for: $0.frequency) } + [band])
+        return Band.names.filter(present.contains)
+    }
+
+    private var shown: [Spot] {
+        let chosen = band.isEmpty ? spots : spots.filter { Band.name(for: $0.frequency) == band }
+        guard nearestFirst, let own = receiver.ownPlace else { return chosen }
+        // Those without a position come last.
+        return chosen.map { ($0, $0.position.map { own.distance(to: $0).value } ?? .infinity) }
+            .sorted { ($0.1, $1.0.time) < ($1.1, $0.0.time) }.map(\.0)
+    }
+}
+
+struct SpotView : View {
+    let spot: Spot
+    let now: Date
+    @State private var receiver = CWReceiver.shared
+    var body : some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(spot.call)
+                    .bold()
+                    .textSelection(.enabled)
+                Text(age)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 120, alignment: .leading)
+            VStack(alignment: .leading) {
+                Text(spot.frequency.megahertz)
+                    .monospacedDigit()
+                    .bold(receiver.frequency == spot.frequency)
+                Text(Band.name(for: spot.frequency))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 90, alignment: .leading)
+            VStack(alignment: .leading) {
+                Text(spot.region)
+                    .lineLimit(1)
+                Text(spot.reference)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 100, alignment: .leading)
+            .help(spot.region)
+            VStack(alignment: .leading) {
+                if let own = receiver.ownPlace, let there = spot.position {
+                    Text(Place.text(bearing: own.bearing(to: there)))
+                    Text(Place.text(distance: own.distance(to: there)))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
+            .frame(width: 80, alignment: .leading)
+            .help(aim)
+            VStack(alignment: .leading) {
+                Text(spot.place)
+                    .lineLimit(1)
+                Text(spot.comments.isEmpty ? "Reported by \(spot.spotter)" : "\(spot.spotter): \(spot.comments)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(spot.comments)
+            }
+            Spacer()
+            if let link = spot.link {
+                Link(destination: link) { Image(systemName: "safari") }
+                    .help("Open the park's page on pota.app")
+            }
+            Button("Tune", action: tune)
+                .disabled(!receiver.isConnected || receiver.isSending)
+                .help("Tunes the radio there. It does not transmit.")
+        }
+    }
+
+    private var aim: String {
+        guard let own = receiver.ownPlace, let there = spot.position else { return "" }
+        let long = (own.bearing(to: there) + 180).truncatingRemainder(dividingBy: 360)
+        return "Aim there from true north. The long way around is \(Place.text(bearing: long))."
+    }
+
+    private var age: String {
+        let minutes = Int(now.timeIntervalSince(spot.time) / 60)
+        return minutes < 1 ? "just now" : "\(minutes) min ago"
+    }
+
+    private func tune() {
+        let mode = Band.usualMode(like: .CWU, at: spot.frequency)?.radio ?? .cwU
+        Task {
+            await receiver.tune(to: spot.frequency, mode: mode)
+            // As the Use button does: the messages stay until Set TX Prompts is pressed.
+            if receiver.frequency == spot.frequency { receiver.event = .pota }
+        }
+    }
+}
+
+#Preview {
+    PotaSotaView()
+}

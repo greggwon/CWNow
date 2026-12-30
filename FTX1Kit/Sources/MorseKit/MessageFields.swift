@@ -14,7 +14,7 @@ public enum MessageFields {
         /// The hour now, such as `15UTC`.
         case time
         /// The user's own details.
-        case mycall, name, qth, rig, antenna, powerout, state, zone
+        case mycall, name, qth, rig, antenna, powerout, state, zone, grid
 
         var place: String { "<\(rawValue)>" }
         public var isOwn: Bool { ![.call, .rst, .num, .countingNum, .lastNum, .time].contains(self) }

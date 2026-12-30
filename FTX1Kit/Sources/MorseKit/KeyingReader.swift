@@ -120,6 +120,9 @@ struct KeyingReader: Sendable {
         var text: String { letters.map { $0.text + ($0.spaceAfter ? " " : "") }.joined() }
     }
 
+    /// How many times longer than within letters this sender's gaps between letters were so far. Nil if not known yet.
+    var usualSpacing: Double?
+
     /// Every readable character, then `*` for marks that match none.
     private static let letters = MorseCode.allPatterns.map(\.text) + ["*"]
     /// Characters by number of marks. Bit n of `dahs` is set if mark n is a dah.
@@ -491,8 +494,11 @@ struct KeyingReader: Sendable {
         func off(_ ratio: Double, _ normal: Double, _ spread: Double) -> Double {
             pow(log(ratio / normal) / spread, 2) / 2
         }
+        // Unusual spacing is no surprise from somebody who was using it a moment ago.
+        let ratio = fist.letterGap / fist.elementGap, spacing = off(ratio, 3.3, 0.4)
+        let usual = usualSpacing.map { off(ratio, $0, 0.4) + 1 } ?? .infinity
         return off(fist.dah / fist.dit, 3, 0.25) + off(fist.elementGap / fist.dit, 1, 0.3)
-            + off(fist.letterGap / fist.elementGap, 3.3, 0.4) + off(fist.wordGap / fist.letterGap, 2.4, 0.3)
+            + min(spacing, usual) + off(fist.wordGap / fist.letterGap, 2.4, 0.3)
     }
 
     func revise(_ guess: Fist, from elements: [KeyingElement], _ letters: [Letter]) -> Fist {

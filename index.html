@@ -61,7 +61,7 @@ a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 
 <header class="band hero"><div class="in">
   <div class="top"><img src="web/icon.png" alt="" width="52" height="52">CWnow
-    <nav aria-label="Sections"><a href="#receive">Receive</a><a href="#send">Send</a><a href="#log">Log</a><a href="#radios">Radios</a><a href="#start">Get started</a><a href="#privacy">Privacy</a></nav>
+    <nav aria-label="Sections"><a href="#receive">Receive</a><a href="#send">Send</a><a href="#log">Log</a><a href="#schedule">Schedule</a><a href="#parks">Parks</a><a href="#radios">Radios</a><a href="#start">Get started</a><a href="#privacy">Privacy</a></nav>
   </div>
   <h1>Read and send Morse code on your Mac</h1>
   <p>CWnow connects to your amateur radio over USB. It turns the Morse code (CW) you receive into text, and sends the text you type as Morse code. If you can't copy code by ear, for whatever reason, it helps you get on the air and hold a real conversation.</p>
@@ -125,7 +125,27 @@ a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
     <p>CWnow looks up the station too. For US callsigns it can show a name and location without an account. With a QRZ login, it can look up other countries and show a picture where there is one.</p>
     <p>You can also store a frequency along with its messages, and click it later to go back.</p>
   </div>
-  <img class="shot" loading="lazy" src="web/log.jpg" width="842" height="446" alt="The log form, with the callsign W5GGW and both sides of the contact already in the comment.">
+  <img class="shot" loading="lazy" src="web/log.jpg" width="842" height="442" alt="The log form, with the callsign W5GGW and both sides of the contact already in the comment.">
+</div></section>
+
+<section class="band green" id="schedule"><div class="in">
+  <h2>See what's on the air</h2>
+  <p>The CW Sched tab lists code practice from W1AW, the station of the American Radio Relay League, along with regular CW events. Times are in your own time zone.</p>
+  <img class="shot gap" loading="lazy" src="web/sched.jpg" width="1800" height="1144" alt="The CW Sched tab. Upcoming Events and Next Week list each event by day, with its time, callsign, name and speed, and a Tune button.">
+  <div class="two gap">
+    <div><h3>Tune with a click</h3><p>Choose a band under Tune, and CWnow sets the radio's frequency and mode. It does not transmit.</p></div>
+    <div><h3>Make it your own</h3><p>In Settings, save a copy of the schedule and change it in a text editor, or use one from another web address.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="parks"><div class="in">
+  <h2>Find stations in parks</h2>
+  <p>The POTA SOTA tab lists the Morse code stations now on the air from parks, as reported on Parks on the Air (pota.app). SOTA, Summits on the Air, is not included yet.</p>
+  <img class="shot gap" loading="lazy" src="web/parks.jpg" width="1800" height="1144" alt="The POTA SOTA tab. Each row has a station's callsign, frequency, state, bearing, distance, park and comments, and a Tune button.">
+  <div class="two gap">
+    <div><h3>Know where to aim</h3><p>Each park shows its bearing and distance from you. Sort by newest or nearest, or show one band.</p></div>
+    <div><h3>Tune with a click</h3><p>Tune sets the radio's frequency and mode. It does not transmit.</p></div>
+  </div>
 </div></section>
 
 <section class="band blue" id="radios"><div class="in">
@@ -168,13 +188,14 @@ a:focus-visible{outline:3px solid currentColor;outline-offset:3px}
   <h2>What stays on your Mac, and what doesn't</h2>
   <div class="two">
     <div><h3>Kept on your Mac</h3><p>Your log, messages and settings, plus the last two hours of received audio and a record of what was decoded and sent. The recordings are there so you can check doubtful copy.</p></div>
-    <div><h3>Sent over the internet</h3><p>To look up a station, CWnow sends its callsign to callook.info or QRZ.com. If you enter a QRZ login, the password is kept in your Mac's keychain and sent only to QRZ.</p></div>
+    <div><h3>Sent over the internet</h3><p>To look up a station, CWnow sends its callsign to callook.info or QRZ.com. It looks up your own callsign the same way to find your grid square, unless you have entered one. The event schedule is downloaded from wonderly.org, or from where you choose in Settings. While the POTA SOTA tab is open, CWnow asks pota.app for the stations now on the air. If you enter a QRZ login, the password is kept in your Mac's keychain and sent only to QRZ.</p></div>
   </div>
+  <p class="gap"><a href="privacy.html">Read the full privacy policy</a></p>
 </div></section>
 </main>
 
 <footer class="band"><div class="in">
-  <p>CWnow is open source under the MIT License. Copyright 2026 Gregg Wonderly. The contacts in the pictures are made up. W5GGW is the author's callsign, shown with the author's own photo.</p>
+  <p>CWnow is open source under the MIT License. Copyright 2026 Gregg Wonderly. The contacts and park stations in the pictures are made up. W5GGW is the author's callsign, shown with the author's own photo.</p>
 </div></footer>
 </body>
 </html>

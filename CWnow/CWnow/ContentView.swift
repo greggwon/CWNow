@@ -142,11 +142,34 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
                     Text("Logs")
                 }
                 .tag("Logs")
+                VStack {
+                    ScheduleView()
+                }.tabItem {
+                    Text("CW Sched")
+                }
+                .tag("Sched")
+                VStack {
+                    PotaSotaView()
+                }.tabItem {
+                    Text("POTA SOTA")
+                }
+                .tag("POTASOTA")
             }
         }
         // Out here, so that receiving goes on whichever tab is showing.
         .task { await receiver.run() }
         .sheet(item: $receiver.itemToUpdate) { UpdateOrAdd(item: $0) }
+        .alert("Save in \(receiver.modeWarning?.mode.rawValue ?? "this mode")?",
+               isPresented: Binding { receiver.modeWarning != nil } set: { if !$0 { receiver.modeWarning = nil } },
+               presenting: receiver.modeWarning) { warning in
+            Button("Change to \(warning.usual.rawValue) and Save") {
+                Task { if await receiver.change(to: warning.usual) { warning.save() } }
+            }
+            Button("Save in \(warning.mode.rawValue)") { warning.save() }
+            Button("Cancel", role: .cancel) {}
+        } message: { warning in
+            Text("On \(warning.band), \(warning.usual.rawValue) is customary. The radio is in \(warning.mode.rawValue).")
+        }
     }
 }
 
@@ -172,6 +195,15 @@ struct UpdateOrAdd : View {
                 }
             }
             .monospacedDigit()
+            if let usual = receiver.usualModeIfOther, let frequency = receiver.frequency {
+                HStack {
+                    Label("On \(Band.fullName(for: frequency)), \(usual.rawValue) is customary.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Change to \(usual.rawValue)") { Task { _ = await receiver.change(to: usual) } }
+                        .disabled(receiver.isSending)
+                }
+            }
             Text("Update replaces the existing entry's frequency, mode and TX messages. Add keeps it and makes a new one.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

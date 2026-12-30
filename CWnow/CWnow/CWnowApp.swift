@@ -41,6 +41,13 @@ struct CWnowApp: App {
             ContentView()
         }
         .modelContainer(sharedModelContainer)
+        .commands {
+            // Both open in the user's browser.
+            CommandGroup(replacing: .help) {
+                Link("CWnow Help", destination: URL(string: "https://wonderly.org/cwnow/")!)
+                Link("Privacy Policy", destination: URL(string: "https://wonderly.org/cwnow/privacy.html")!)
+            }
+        }
         Settings {
             SettingsTabs()
         }

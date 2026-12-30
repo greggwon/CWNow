@@ -122,6 +122,19 @@ final class CWReceiver {
         }
     }
 
+    /// Where the user is, by the grid square in the settings.
+    var ownPlace: Place? { ownDetails[.grid].flatMap { Place(grid: $0) } }
+    private var hasSoughtGrid = false
+
+    /// Fills in the grid square of the user's callsign if there is none. Asks once at most.
+    func findOwnGrid() async {
+        guard !hasSoughtGrid, ownDetails[.grid]?.isEmpty != false, let call = ownDetails[.mycall], !call.isEmpty else { return }
+        hasSoughtGrid = true
+        guard let grid = try? await QRZAccount.shared.station(call)?.grid, Place(grid: grid) != nil,
+              ownDetails[.grid]?.isEmpty != false else { return }
+        ownDetails[.grid] = grid
+    }
+
     private static func key(for field: MessageFields.Field) -> String { field == .mycall ? ownCallKey : "own.\(field.rawValue)" }
 
     private static var savedDetails: [MessageFields.Field: String] {
@@ -271,6 +284,38 @@ final class CWReceiver {
     var activeItem: PersistentIdentifier?
     /// Set while asking whether to update this entry or add another.
     var itemToUpdate: Item?
+
+    /// A save that waits because the radio is on the sideband that is not customary there.
+    struct ModeWarning {
+        let mode: RadioMode
+        let usual: RadioMode
+        let band: String
+        let save: () -> Void
+    }
+    var modeWarning: ModeWarning?
+
+    /// The mode customary on this frequency, if the radio is in the opposite one.
+    var usualModeIfOther: RadioMode? {
+        guard let frequency, let mode = mode.flatMap({ RadioMode($0) }),
+              let usual = Band.usualMode(like: mode, at: frequency), usual != mode else { return nil }
+        return usual
+    }
+
+    /// Saves at once, or asks first if the mode is not the customary one.
+    func checkMode(then save: @escaping () -> Void) {
+        if let usual = usualModeIfOther, let frequency, let mode = mode.flatMap({ RadioMode($0) }) {
+            modeWarning = ModeWarning(mode: mode, usual: usual, band: Band.fullName(for: frequency), save: save)
+        } else {
+            save()
+        }
+    }
+
+    /// Puts the radio in another mode on the same frequency. False if that failed.
+    func change(to newMode: RadioMode) async -> Bool {
+        guard let frequency, let wanted = newMode.radio else { return false }
+        await tune(to: frequency, mode: wanted)
+        return mode == wanted && tuneError == nil
+    }
 
     static let mostMessages = 10
     /// How many messages to show, and their texts. Kept between launches.

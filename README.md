@@ -34,6 +34,8 @@ It is made for real signals: weak, fading, and sent by hand with uneven timing.
 - **Speed:** CQ goes out at **Max wpm**. Anything else matches the station whose callsign is in the message, or the one heard last, up to Max wpm.
 - **Wait for turn:** if they are still sending when you press Send, the message waits until they stop, for up to 15 seconds. Press again to cancel.
 - **Type to Send:** sends words as you type them, without waiting for a turn. With **Space**, each word goes out at the space after it. With **Return**, everything typed goes out at once. Words leave the box as they are sent. Pasted text always waits for Return. Esc stops and empties the box.
+- **CW Sched:** lists W1AW code practice and CW events for the next days, and tunes the radio to them. The list comes from `https://wonderly.org/cwnow/events.json`. In Settings > Schedule you can choose another web address or a file, and save a copy to edit.
+- **POTA SOTA:** lists the CW stations now on the air from parks, as reported on pota.app, with the bearing and distance to each, and tunes the radio to them. Sort them by newest or nearest, and choose a band. Bearings are from true north and need your grid square in Settings > My Station; CWnow fills it in from your callsign if it can. It asks pota.app once a minute while the tab is open. SOTA spots are not included.
 - **Stop** ends a message that is going out.
 
 **Logging and frequencies**

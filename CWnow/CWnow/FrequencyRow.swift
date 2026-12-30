@@ -54,8 +54,10 @@ struct FrequencyRow : View {
         .contextMenu {
             Button("Rename") { isNaming = true }
             Button("Update to Current Setup") {
-                item.update(from: receiver)
-                receiver.activeItem = item.persistentModelID
+                receiver.checkMode {
+                    item.update(from: receiver)
+                    receiver.activeItem = item.persistentModelID
+                }
             }
             .disabled(receiver.frequency == nil)
             Button("Delete", role: .destructive) { item.modelContext?.delete(item) }
