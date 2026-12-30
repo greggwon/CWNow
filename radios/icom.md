@@ -99,3 +99,10 @@ Then check:
 [IC-7850/7851](https://www.rigpix.com/icom/ic7850-7851_manual.pdf),
 [IC-7200](https://www.rigpix.com/icom/ic7200_manual.pdf).
 Also [Hamlib](https://github.com/Hamlib/Hamlib), for facts only.
+
+## Filter width
+
+The command is `1A 03`, or `1A 02` on the IC-7200, with a number for the width. Offered: 250, 500 and 800 Hz, which are 04, 09 and 12. It changes the filter in use (FIL1, FIL2 or FIL3), and the radio remembers that.
+
+- **From Icom's manuals:** IC-7300, IC-7300MK2, IC-9700, IC-7600, IC-7850/7851. For the IC-7200 the widths are, and the number `1A 02` comes from Hamlib.
+- **Assumed to be the same:** IC-705, IC-7610 and IC-7100.

@@ -80,6 +80,23 @@ final class ScheduleStore {
         }
     }
 
+    /// Reads what is on this Mac already, without the internet, if nothing was read yet.
+    func loadSaved() {
+        guard schedule == nil, !isLoading else { return }
+        switch source {
+        case .file:
+            if let data = try? readFile(), (try? show(data, status: "From \(fileName ?? "the file"), read at \(Self.time)")) != nil { return }
+            showBuiltIn()
+        case .website: showSaved(for: Self.website)
+        case .address: if let url = Self.url(from: address) { showSaved(for: url) } else { showBuiltIn() }
+        }
+    }
+
+    /// What is scheduled at a time on a frequency in Hz. It is no proof of who is heard there.
+    func events(on hertz: Int64, at time: Date) -> [Event] {
+        (schedule?.events(in: DateInterval(start: time, duration: 1)) ?? []).filter { $0.isOn(at: time) && $0.isHere(hertz) }
+    }
+
     /// Uses a file from now on.
     func choose(_ url: URL) throws {
         let isScoped = url.startAccessingSecurityScopedResource()

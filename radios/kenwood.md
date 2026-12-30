@@ -68,3 +68,14 @@
 [TS-480](https://www.radioamatore.info/attachments/059_TS-480_pc_control_command.pdf),
 [TS-2000](https://www.rigpix.com/kenwood/ts2000_manualrev2.pdf).
 Also [Hamlib](https://github.com/Hamlib/Hamlib), for facts only.
+
+## Filter width
+
+| Radio | Command | Offered |
+|---|---|---|
+| TS-590S, TS-590SG | `FW` and the width in Hz | 250, 500 and 1000 Hz |
+| TS-480 | `FW` and the width in Hz | 300, 500 and 1000 Hz |
+| TS-890S | `SL0` and a number: 05, 10, 13 | 250, 500 and 800 Hz |
+| TS-990S | `SL0` and a number: 05, 08, 10, for the main band | 250, 500 and 1000 Hz |
+
+All from Kenwood's command manuals. The TS-590, TS-480 and TS-990S have no 800 Hz, and the TS-480 no 250 Hz.

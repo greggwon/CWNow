@@ -9,6 +9,7 @@ import SwiftUI
 import SwiftData
 import FTX1Kit
 import MorseKit
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
@@ -85,8 +86,14 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
                                 // Also one whose callsign was typed because it was not recognised.
                                 if let called { lastTXStation = called.call }
                             }
+                            .onChange(of: receiver.clearing) { _, cleared in
+                                guard let cleared, cleared.call == nil || cleared.call == lastTXStation else { return }
+                                lastTXStation = receiver.answeringCall ?? ""
+                            }
                     }
                     LastContactView(lastTXStation: $lastTXStation)
+                    FilterWidth()
+                    ScheduledHere()
                     ReceiverView()
                         .overlay {
                             RoundedRectangle(cornerRadius:6)
@@ -159,6 +166,8 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
         // Out here, so that receiving goes on whichever tab is showing.
         .task { await receiver.run() }
         .sheet(item: $receiver.itemToUpdate) { UpdateOrAdd(item: $0) }
+        .sheet(isPresented: $receiver.isSendingSession) { SendSession() }
+        .sheet(isPresented: $receiver.isCheckingRadio) { CheckRadio() }
         .alert("Save in \(receiver.modeWarning?.mode.rawValue ?? "this mode")?",
                isPresented: Binding { receiver.modeWarning != nil } set: { if !$0 { receiver.modeWarning = nil } },
                presenting: receiver.modeWarning) { warning in
@@ -313,14 +322,24 @@ struct NewLogEntry : View {
     let mode : RadioMode
     let timestamp : Date
     @State var comment : String
+    @State private var megahertz = ""
     @FocusState private var commentFocused: Bool
     var body: some View {
         VStack(alignment: .leading) {
-            Text("\(timestamp.logTime) UTC  \(frequency.megahertz) MHz  \(mode.rawValue)")
+            Text("\(timestamp.logTime) UTC  \(frequency == 0 ? "" : frequency.megahertz + " MHz  ")\(mode.rawValue)")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-            TextField("Callsign", text: $callsign)
+            // Without a radio connected there is no telling.
+            if frequency == 0 { TextField("Frequency in MHz, such as 146.520", text: $megahertz) }
+            HStack {
+                TextField("Callsign", text: $callsign)
+                // Only on request: somebody else may be there.
+                if call.isEmpty, let due {
+                    Button(due.call) { callsign = due.call }
+                        .help("\(due.call) is scheduled here now: \(due.title). CWnow has not heard its callsign.")
+                }
+            }
             TextField("Comment", text: $comment, axis: .vertical)
                 .lineLimit(2...8)
                 .focused($commentFocused)
@@ -330,7 +349,7 @@ struct NewLogEntry : View {
                     .keyboardShortcut(.cancelAction)
                 Button("Log", action: save)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(call.isEmpty)
+                    .disabled(call.isEmpty || usedFrequency == nil)
             }
         }
         .padding()
@@ -340,8 +359,16 @@ struct NewLogEntry : View {
 
     private var call: String { callsign.trimmingCharacters(in: .whitespaces).uppercased() }
 
+    /// The station that should be here now, by the schedule.
+    private var due: Event? {
+        ScheduleStore.shared.events(on: frequency, at: timestamp).first { $0.isOneStation && CWDecoder.isCallsign($0.call) }
+    }
+
+    private var usedFrequency: Int64? { frequency == 0 ? Int64(megahertz: megahertz) : frequency }
+
     private func save() {
-        modelContext.insert(LogItem(timestamp: timestamp, callsign: call, frequency: frequency,
+        guard let usedFrequency else { return }
+        modelContext.insert(LogItem(timestamp: timestamp, callsign: call, frequency: usedFrequency,
                                     mode: mode, comment: comment))
         try? modelContext.save()
         CWReceiver.shared.contactLogged()
@@ -366,6 +393,7 @@ struct ConnectionStatus : View {
                 .lineLimit(1)
                 .help(detail)
             Spacer()
+            ListeningMenu()
             SettingsLink { Image(systemName: "gearshape") }
                 .buttonStyle(.borderless)
                 .help("Choose the radio")
@@ -379,6 +407,8 @@ struct ConnectionStatus : View {
         switch connection {
         case .searching: "magnifyingglass"
         case .connected: "checkmark.circle.fill"
+        case .listening: "ear"
+        case .ended: "stop.circle"
         case .disconnected: "exclamationmark.triangle.fill"
         }
     }
@@ -386,15 +416,18 @@ struct ConnectionStatus : View {
     private var color: Color {
         switch connection {
         case .searching: .gray
-        case .connected: .green
+        case .connected, .listening: .green
+        case .ended: .gray
         case .disconnected: .red
         }
     }
 
     private var title: String {
         switch connection {
-        case .searching: "Looking for the \(CWReceiver.shared.choice.model.name)…"
+        case .searching: CWReceiver.shared.listening == .radio ? "Looking for the \(CWReceiver.shared.choice.model.name)…" : "Starting…"
         case .connected: "Connected"
+        case .listening: "Listening"
+        case .ended: "Recording ended"
         case .disconnected: "Not connected"
         }
     }
@@ -403,9 +436,119 @@ struct ConnectionStatus : View {
         switch connection {
         case .searching: ""
         case .connected: status
+        case .listening(let name): "to \(name)  \(status)"
+        case .ended(let name): name
         case .disconnected(let reason, let since):
-            "since \(since.formatted(date: .omitted, time: .shortened)), still trying. \(reason)"
+            if case .recording = CWReceiver.shared.listening { reason } else {
+                "since \(since.formatted(date: .omitted, time: .shortened)), still trying. \(reason)"
+            }
         }
+    }
+}
+
+/// Chooses the width of the radio's receive filter.
+struct FilterWidth : View {
+    @State private var receiver = CWReceiver.shared
+    var body : some View {
+        // Only for a radio that takes the command and has told its width, which it does in CW.
+        if let filters = receiver.choice.model.cwFilters, let width = receiver.filterWidth {
+            HStack {
+                // None is marked if another width was chosen on the radio.
+                Picker("Filter:", selection: Binding { width } set: { new in Task { await receiver.setFilterWidth(new) } }) {
+                    Text("Wide").tag(filters.wide)
+                    Text("Medium").tag(filters.medium)
+                    Text("Narrow").tag(filters.narrow)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .disabled(receiver.isSending)
+                Text("\(width) Hz")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                if let error = receiver.filterError {
+                    Text("Not changed: \(error)")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 4)
+            .help("Changes the filter in the radio. Wide to look for stations, Narrow for a weak one, tuned to your usual tone.")
+        }
+    }
+}
+
+/// What the schedule says is on this frequency now. Who is heard may be somebody else.
+struct ScheduledHere : View {
+    @State private var receiver = CWReceiver.shared
+    @State private var store = ScheduleStore.shared
+    var body : some View {
+        // Every minute, as it starts and ends.
+        TimelineView(.everyMinute) { timeline in
+            let now = max(timeline.date, .now)
+            ForEach(receiver.frequency.map { store.events(on: $0, at: now) } ?? []) { event in
+                HStack {
+                    Image(systemName: "calendar")
+                    Text("Scheduled here now:")
+                    Text(([event.call + " " + event.title, event.speed].compactMap(\.self)
+                          + ["until " + event.end.formatted(date: .omitted, time: .shortened)]).joined(separator: ", "))
+                        .bold()
+                    Spacer()
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+                .help("From the schedule in the CW Sched tab. The callsign in a row below appears once the station has sent it.")
+            }
+        }
+        .onAppear { store.loadSaved() }
+    }
+}
+
+/// Chooses between the radio, an audio input such as the microphone, and a recording.
+struct ListeningMenu : View {
+    @State private var receiver = CWReceiver.shared
+    @State private var inputs: [(uid: String, name: String)] = []
+    var body : some View {
+        Menu {
+            Section("Listen to") {
+                choice("Radio (\(receiver.choice.model.name))", .radio)
+                ForEach(inputs, id: \.uid) { choice($0.name, .input($0.uid)) }
+            }
+            if case .recording(let url) = receiver.listening {
+                Button("Play \(url.lastPathComponent) Again") { listen(to: .recording(url)) }
+            }
+            Button("Open a Recording…", action: open)
+            Divider()
+            Button("Send Poor Copy…") { receiver.isSendingSession = true }
+        } label: {
+            Image(systemName: "ear")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Listen to the radio, a microphone or other audio input, or a recording")
+        .accessibilityLabel("Listen to")
+        // Again after plugging something in.
+        .onHover { if $0 { look() } }
+        .onAppear(perform: look)
+    }
+
+    private func choice(_ name: String, _ listening: CWReceiver.Listening) -> some View {
+        Toggle(name, isOn: Binding { receiver.listening == listening } set: { _ in
+            if receiver.listening != listening { listen(to: listening) }
+        })
+    }
+
+    private func look() { inputs = FTX1Device.audioInputs() }
+
+    private func listen(to listening: CWReceiver.Listening) {
+        Task { await receiver.change(listeningTo: listening) }
+    }
+
+    private func open() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.message = "Choose a recording of Morse code. It is played aloud while CWnow reads it."
+        if panel.runModal() == .OK, let url = panel.url { listen(to: .recording(url)) }
     }
 }
 

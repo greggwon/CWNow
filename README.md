@@ -34,8 +34,12 @@ It is made for real signals: weak, fading, and sent by hand with uneven timing.
 - **Speed:** CQ goes out at **Max wpm**. Anything else matches the station whose callsign is in the message, or the one heard last, up to Max wpm.
 - **Wait for turn:** if they are still sending when you press Send, the message waits until they stop, for up to 15 seconds. Press again to cancel.
 - **Type to Send:** sends words as you type them, without waiting for a turn. With **Space**, each word goes out at the space after it. With **Return**, everything typed goes out at once. Words leave the box as they are sent. Pasted text always waits for Return. Esc stops and empties the box.
-- **CW Sched:** lists W1AW code practice and CW events for the next days, and tunes the radio to them. The list comes from `https://wonderly.org/cwnow/events.json`. In Settings > Schedule you can choose another web address or a file, and save a copy to edit.
+- **CW Sched:** lists W1AW code practice and CW events for the next days, and tunes the radio to them. The list comes from `https://wonderly.org/cwnow/events.json`. In Settings > Schedule you can choose another web address or a file, and save a copy to edit. While the radio is on the frequency of something scheduled now, the QSOs tab says so above the rows. W1AW, for one, may go a quarter of an hour without sending its callsign.
 - **POTA SOTA:** lists the CW stations now on the air from parks, as reported on pota.app, with the bearing and distance to each, and tunes the radio to them. Sort them by newest or nearest, and choose a band. Bearings are from true north and need your grid square in Settings > My Station; CWnow fills it in from your callsign if it can. It asks pota.app once a minute while the tab is open. SOTA spots are not included.
+- **Filter:** Wide, Medium or Narrow above the rows sets the receive filter in the radio: 800, 500 or 250 Hz, or the nearest it has. It shows in CW, for radios that can be told their filter width. Narrow helps with a weak station once it is tuned to your usual tone; stations further away are then not heard or decoded.
+- **Listen without a radio cable:** the ear button beside the connection status chooses between the radio, a microphone or other audio input, and a recording, which is played aloud while CWnow reads it. This suits practice sessions on VHF and UHF radios: put the speaker near the microphone. Tones from about 450 to 1000 Hz read best. There is no radio to control, so sending and tuning are off.
+- **Send Poor Copy:** in the Help menu. It makes one zip file of the last 2, 5 or 10 minutes: the audio, what was read, and a note on what was really sent. Settings > Recordings chooses whether radio audio is kept on disk, and deletes it.
+- **Check My Radio:** in the Help menu, for helping with radios that have not been tested. It asks the chosen radio about its settings and makes a report you can copy or save. It only reads: it changes nothing in the radio and does not transmit. Reception stops meanwhile.
 - **Stop** ends a message that is going out.
 
 **Logging and frequencies**
@@ -96,6 +100,7 @@ FlexRadio (over the network) and radios run through Hamlib's `rigctld` were look
 - **Break-in** is turned on before sending if it is off, where the radio allows it. It is left on.
 - **Keyer speed** is put back after each message.
 - **Power and SWR are not shown.** Watch the radio's meters.
+- **Filter width** is read back after each change, and an error is shown if the radio did not take it. If a radio does not answer, the choice is not shown.
 - **CW pitch:** Yaesu radios are asked for it. For the others the app assumes 650 Hz and listens 250 Hz to either side.
 - **Serial format** is 8 data bits, no parity, 1 stop bit.
 
@@ -109,6 +114,7 @@ FlexRadio (over the network) and radios run through Hamlib's `rigctld` were look
 | Icom IC-9700 | The 1.2 GHz band cannot be tuned from the app | Tune it at the radio. Reading the frequency and receiving there have not been tested |
 | Icom IC-7600 | Sending needs firmware 1.11 or later | Update the radio's firmware |
 | Icom IC-7200, all Xiegu | No command for sending text was found | Receive and tune only |
+| All Xiegu, QRP Labs QMX | No command for setting the filter width was found | Set it at the radio |
 | Elecraft K4, KX2/KX3 and QRP Labs QMX | The app cannot turn break-in on | Turn it on at the radio |
 | All except the FTX-1 | Power and SWR are not shown | Watch the radio's meters |
 

@@ -10,6 +10,10 @@ public protocol Transceiver: Actor {
     func tune(to hertz: Int, mode: FTX1Mode?) async throws
     /// The tone a zero-beat signal has in the receive audio, in Hz.
     func cwPitch() async throws -> Int
+    /// The width of the receive filter in Hz. Nil in other modes than CW, or if this radio does not tell.
+    func cwFilterWidth() async throws -> Int?
+    /// Sets the receive filter to one of the model's `cwFilters`. Only in CW.
+    func setCWFilterWidth(_ hertz: Int) async throws
     /// The S-meter now, in S units; 10 dB over S9 is 9 + 10/6. Nil if this radio's meter is not known.
     func signalStrength() async throws -> Double?
     func startReceiving(channel: AudioChannel) async throws -> AsyncStream<AudioChunk>

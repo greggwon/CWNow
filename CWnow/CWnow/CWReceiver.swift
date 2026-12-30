@@ -24,15 +24,26 @@ final class CWReceiver {
     static let stationCount = 8
     typealias Slot = StationBoard.Slot
 
+    /// What was last cleared, for views that show something about a station.
+    struct Clearing: Equatable {
+        /// Nil if everything was.
+        let call: String?
+        let date = Date()
+    }
+    private(set) var clearing: Clearing?
+
     func clear(_ slot: Slot) {
+        let call = Self.call(of: slot.heard)
         board.clear(slot.num)
         if picked == slot.num { picked = nil }
+        if let call { clearing = Clearing(call: call) }
     }
 
     /// Clears the decoded text and every row, as if CLR was pressed in each.
     func clearAll() {
         text = ""
         for slot in stations { clear(slot) }
+        clearing = Clearing(call: nil)
     }
 
     // MARK: Whom to answer
@@ -238,6 +249,10 @@ final class CWReceiver {
     enum Connection: Equatable {
         case searching
         case connected
+        /// To an audio input or a recording, by name. There is no radio to tune or send with.
+        case listening(String)
+        /// The recording is over.
+        case ended(String)
         /// Still trying to connect. `since` is when it first failed.
         case disconnected(reason: String, since: Date)
     }
@@ -454,6 +469,27 @@ final class CWReceiver {
     private var radio: (any Transceiver)?
     /// The radio in use, or being looked for.
     private(set) var choice = RadioChoice.saved
+
+    /// What to listen to.
+    enum Listening: Equatable {
+        case radio
+        /// A microphone or other audio input, by its id.
+        case input(String)
+        case recording(URL)
+    }
+    /// An input is kept between launches. A recording is not.
+    private(set) var listening = UserDefaults.standard.string(forKey: "listeningInput").map { Listening.input($0) } ?? .radio {
+        didSet {
+            switch listening {
+            case .radio: UserDefaults.standard.removeObject(forKey: "listeningInput")
+            case .input(let uid): UserDefaults.standard.set(uid, forKey: "listeningInput")
+            case .recording: break
+            }
+        }
+    }
+    private var source: (any AudioSource)?
+    /// How often the user chose what to listen to, the same recording again included.
+    private var changes = 0
     private var sending: Task<Bool, Never>?
     private var isRunning = false
     /// Pauses decoding, so the radio's own sending is not decoded.
@@ -510,6 +546,16 @@ final class CWReceiver {
         defer { recorder?.finish() }
 
         while !Task.isCancelled {
+            let used = listening, change = changes
+            guard used == .radio else {
+                await listen(to: used, change)
+                await pause(unless: change)
+                continue
+            }
+            guard !isChecking else {
+                try? await Task.sleep(for: .milliseconds(200))
+                continue
+            }
             do {
                 choice = RadioChoice.saved
                 let radio = try choice.makeRadio()
@@ -530,8 +576,13 @@ final class CWReceiver {
             } catch {
                 disconnected(error)
             }
-            try? await Task.sleep(for: .seconds(3))
+            await pause(unless: change)
         }
+    }
+
+    /// Before trying again. Not if something else was chosen meanwhile.
+    private func pause(unless change: Int) async {
+        for _ in 0..<15 where changes == change && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
     }
 
     private func disconnected(_ error: Error) {
@@ -546,6 +597,23 @@ final class CWReceiver {
         board.stopFollowing()
         frequency = nil
         mode = nil
+    }
+
+    /// The width of the radio's receive filter in Hz. Nil if unknown, as in other modes than CW.
+    private(set) var filterWidth: Int?
+    private(set) var filterError: String?
+
+    func setFilterWidth(_ hertz: Int) async {
+        guard let radio, isConnected, !isSending else { return }
+        filterError = nil
+        do {
+            try await radio.setCWFilterWidth(hertz)
+            // What the radio made of it.
+            filterWidth = try await radio.cwFilterWidth()
+            recorder?.note("FILTER \(filterWidth.map(String.init) ?? "?") Hz")
+        } catch {
+            filterError = error.localizedDescription
+        }
     }
 
     /// Tunes the radio to a frequency in Hz, unless it is sending.
@@ -798,6 +866,74 @@ final class CWReceiver {
         await radio?.disconnect()
     }
 
+    /// Listens to something else from now on. `run` starts with it after this stops the other.
+    func change(listeningTo new: Listening) async {
+        stopSending()
+        _ = await sending?.value
+        listening = new
+        changes += 1
+        connection = .searching
+        source?.stop()
+        await radio?.disconnect()
+    }
+
+    /// Reads an audio input or a recording until it ends or something else is chosen.
+    private func listen(to used: Listening, _ change: Int) async {
+        do {
+            let name: String, new: any AudioSource
+            switch used {
+            case .radio: return
+            case .input(let uid):
+                name = FTX1Device.audioInputs().first { $0.uid == uid }?.name ?? "audio input"
+                new = AudioInput(uid: uid)
+            case .recording(let url):
+                name = url.lastPathComponent
+                // Chosen by the user, which is what allows the app to read it.
+                let isOpen = url.startAccessingSecurityScopedResource()
+                defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
+                new = try RecordingPlayer(url: url)
+            }
+            source = new
+            defer { new.stop(); source = nil }
+            let audio = try await new.start()
+            guard changes == change else { return }
+            (frequency, mode, tuneError) = (nil, nil, nil)
+            status = ""
+            connection = .listening(name)
+            recorder?.note("LISTENING TO \(name)")
+            let received = AudioCount(), isInput = if case .input = used { true } else { false }
+            // The pitch may be anything: it is not set by a radio in a CW mode.
+            let decoding = decode(audio, pitch: 700, searchWidth: 400, isKept: false, received)
+            let watching = Task {
+                var blocks = 0, silentPolls = 0
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    status = signal
+                    let latest = received.blocks.load(ordering: .relaxed)
+                    silentPolls = latest == blocks ? silentPolls + 1 : 0
+                    blocks = latest
+                    if isInput, silentPolls >= 4 { new.stop() }
+                }
+            }
+            await withTaskCancellationHandler { await decoding.value } onCancel: { decoding.cancel(); new.stop() }
+            watching.cancel()
+            guard changes == change, !Task.isCancelled else { return }
+            guard !isInput else { throw FTX1Error.audioStopped }
+            status = ""
+            connection = .ended(name)
+            await waitForChange(change)
+        } catch {
+            guard changes == change else { return }
+            disconnected(error)
+            // What cannot be read now will not be readable later.
+            if case .recording = used { await waitForChange(change) }
+        }
+    }
+
+    private func waitForChange(_ change: Int) async {
+        while changes == change, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+
     /// Returns the radio to receive and disconnects. Call before the app quits.
     func shutDown() async {
         stopSending()
@@ -805,10 +941,14 @@ final class CWReceiver {
         recorder?.finish()
     }
 
-    private func receive(from radio: any Transceiver) async throws {
-        let pitch = Double(try await radio.cwPitch())
-        let audio = try await radio.startReceiving(channel: .left)
+    /// Starts to read the audio and show what was sent.
+    ///
+    /// - Parameter isKept: whether the audio is recorded for later checks. Not from a microphone, which may pick up
+    ///   people talking.
+    private func decode(_ audio: AsyncStream<AudioChunk>, pitch: Double, searchWidth: Double, isKept: Bool,
+                        _ received: AudioCount) -> Task<Void, Never> {
         signal = "listening"
+        recorder?.forgetRecent()
         self.pitch = pitch
         forgetWhoSent()
         textLengths = [:]
@@ -816,9 +956,8 @@ final class CWReceiver {
         tentative = ""
         turns = ""
 
-        let received = AudioCount()
         retuned.isOn.store(false, ordering: .relaxed)
-        let decoding = Task.detached { [weak self, muted, retuned, turn, keying, recorder] in
+        return Task.detached { [weak self, muted, retuned, turn, keying, recorder] in
             var decoder: CWDecoder?
             var isPaused = false
             var gate = TransmitGate()
@@ -828,7 +967,7 @@ final class CWReceiver {
             var awaited: Int?
             for await chunk in audio {
                 received.blocks.add(1, ordering: .relaxed)
-                recorder?.append(chunk)
+                recorder?.append(chunk, isPrivate: !isKept)
                 if muted.isOn.load(ordering: .relaxed) {
                     keying.station.store(-1, ordering: .relaxed)
                     if !isPaused {
@@ -848,7 +987,7 @@ final class CWReceiver {
                 let wasPaused = isPaused
                 isPaused = false
                 if decoder == nil {
-                    decoder = CWDecoder(sampleRate: chunk.sampleRate, pitch: pitch,
+                    decoder = CWDecoder(sampleRate: chunk.sampleRate, pitch: pitch, searchWidth: searchWidth,
                                         maxStations: await CWReceiver.stationCount)
                     decoder?.expectedCalls = Self.expectedCalls
                 } else if wasPaused {
@@ -891,6 +1030,13 @@ final class CWReceiver {
                                    speed: current.hasSignal ? current.wordsPerMinute : nil)
             }
         }
+    }
+
+    private func receive(from radio: any Transceiver) async throws {
+        let pitch = Double(try await radio.cwPitch())
+        let audio = try await radio.startReceiving(channel: .left)
+        let received = AudioCount()
+        let decoding = decode(audio, pitch: pitch, searchWidth: 250, isKept: true, received)
         defer { decoding.cancel() }
 
         // Often enough to catch dits and dahs, but only while somebody sends.
@@ -911,6 +1057,8 @@ final class CWReceiver {
         var failures = 0
         var blocks = 0, silentPolls = 0, polls = 0
         radioWatts = nil
+        filterWidth = nil
+        defer { filterWidth = nil }
         while !Task.isCancelled {
             do {
                 let hertz = Int64(try await radio.frequency())
@@ -927,6 +1075,11 @@ final class CWReceiver {
                 frequency = hertz
                 self.mode = mode
                 if polls % 10 == 0, !isSending { radioWatts = (try? await (radio as? FTX1)?.powerSetting()) ?? nil }
+                // It may be changed on the radio too.
+                if !isSending, polls % (radio is FTX1 ? 1 : 3) == 0 {
+                    // One missed answer should not hide the choice.
+                    do { filterWidth = try await radio.cwFilterWidth() } catch {}
+                }
                 polls += 1
                 status = String(format: "%@ MHz  %@  %@", hertz.megahertz, "\(mode)".uppercased(),
                                 isSending ? "SENDING" : signal)
@@ -943,12 +1096,70 @@ final class CWReceiver {
         }
     }
 
+    /// Whether what the radio receives is kept on disk for two hours.
+    var keepsRecordings = UserDefaults.standard.object(forKey: "keepsRecordings") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(keepsRecordings, forKey: "keepsRecordings")
+            recorder?.setKeepsAudio(keepsRecordings)
+        }
+    }
+    var recordingsFolder: URL? { recorder?.folder }
+    var recordingsSize: Int { recorder?.size() ?? 0 }
+    func deleteRecordings() throws { try recorder?.deleteAll() }
+
+    /// Whether the window for checking the radio is open.
+    var isCheckingRadio = false
+    /// Whether the port is lent to the check.
+    private(set) var isChecking = false
+
+    /// Asks the chosen radio what it can tell, without changing anything in it, and returns that as text.
+    func checkRadio() async throws -> String {
+        guard !isSending, !isChecking else { throw FTX1Error.alreadyTransmitting }
+        isChecking = true
+        defer { isChecking = false; changes += 1 }
+        let used = RadioChoice.saved
+        let port = used.port.isEmpty && used.model == .ftx1 ? FTX1Device.discover().first?.catPortPath ?? "" : used.port
+        guard !port.isEmpty else { throw FTX1Error.noPortChosen }
+        // Only one program part can use the port.
+        if listening == .radio {
+            connection = .searching
+            changes += 1
+            await radio?.disconnect()
+            for _ in 0..<50 where radio != nil { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        let audio = FTX1Device.audioInputs().first { $0.uid == used.audio }?.name ?? (used.model == .ftx1 ? "found automatically" : "not found")
+        return await RadioCheck.run(model: used.model, port: port, baud: used.baud) + "\nAudio input: \(audio)"
+    }
+
+    /// Whether the window for sending a session is open.
+    var isSendingSession = false
+
+    /// A zip file with the last minutes of audio and what was read from it.
+    func session(minutes: Double, note: String) async throws -> URL {
+        guard let recorder else { throw FTX1Error.emptyRecording }
+        let source = switch listening {
+        case .radio: "\(choice.model.name), \(frequency.map { $0.megahertz + " MHz" } ?? "not connected") \(mode.flatMap { RadioMode($0) }?.rawValue ?? "")"
+        case .input(let uid): "audio input: " + (FTX1Device.audioInputs().first { $0.uid == uid }?.name ?? "not found")
+        case .recording(let url): "recording: \(url.lastPathComponent)"
+        }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let about = """
+            \(note.trimmingCharacters(in: .whitespacesAndNewlines))
+
+            CWnow \(version) (\(build)), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
+            From \(source)
+            """
+        return try await Task.detached { try recorder.session(minutes: minutes, about: about) }.value
+    }
+
     private func startRecorder() {
         guard recorder == nil else { return }
         do {
             recorder = try ReceiveRecorder(folder: .applicationSupportDirectory.appending(path: "Recordings")) { error in
                 Task { @MainActor in CWReceiver.shared.recordingError = error.localizedDescription }
             }
+            recorder?.setKeepsAudio(keepsRecordings)
             recorder?.note("CWnow started")
         } catch {
             recordingError = error.localizedDescription

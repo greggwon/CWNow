@@ -45,7 +45,7 @@ final class FakeRadio: @unchecked Sendable {
     init(id: String = "0840", ignoresPTT: Bool = false, mode: String = "7", power: String = "120", slowness: Double = 1, meterSticks: Bool = false,
          breakIn: Bool = false, ignoresBreakIn: Bool = false, settings: [String: String] = [:]) {
         self.settings = ["MX": "0", "EX020114": "0", "EX020208": "0", "ST": "0", "FT": "0", "FB": "014250000",
-                         "CF000": "00000", "CF001": "+0000", "PC": "2005"].merging(settings) { $1 }
+                         "CF000": "00000", "CF001": "+0000", "PC": "2005", "SH0": "010"].merging(settings) { $1 }
         self.breakIn = breakIn ? "1" : "0"
         self.ignoresBreakIn = ignoresBreakIn
         self.meterSticks = meterSticks
@@ -113,6 +113,8 @@ final class FakeRadio: @unchecked Sendable {
                 case _ where settings[pending] != nil: return pending + settings[pending]! + ";"
                 case _ where ["MX", "EX020114", "EX020208"].contains(String(pending.dropLast())):
                     settings[String(pending.dropLast())] = String(pending.last!); return ""
+                case _ where pending.hasPrefix("SH0") && pending.count == 6:
+                    settings["SH0"] = String(pending.dropFirst(3)); return ""
                 case _ where pending.hasPrefix("KM3"): memory = String(pending.dropFirst(3).prefix(49)); return "" // As the real radio does.
                 case _ where pending.hasPrefix("KS") && pending.count == 5:
                     speed = String(pending.dropFirst(2)); return ""

@@ -16,6 +16,8 @@ public actor CATRadio: Transceiver {
     private var receiver: ReceiveAudio?
     private var transmitting = false
     private var audited = false
+    /// How often in a row the radio did not tell its filter width.
+    private var filterFailures = 0
 
     public init(model: RadioModel, portPath: String, baud: Int? = nil, audioDeviceUID: String?, allowsTransmit: Bool = false) {
         self.model = model
@@ -52,6 +54,7 @@ public actor CATRadio: Transceiver {
         link?.close()
         link = nil
         audited = false
+        filterFailures = 0
     }
 
     // MARK: Frequency and mode
@@ -124,6 +127,62 @@ public actor CATRadio: Transceiver {
         case .icom: return Self.fromBCD(try await civ([0x15, 0x02])).map(SMeter.icom)
         case .kenwood: return nil // Each model has a scale of its own.
         }
+    }
+
+    // MARK: Filter
+
+    public func cwFilterWidth() async throws -> Int? {
+        // A radio that does not know the command is not asked for ever: waiting for no answer takes time.
+        guard let command = model.cwFilterCommand, !transmitting, filterFailures < 3, try await mode().isCW else { return nil }
+        do {
+            let width = try await filterWidth(command)
+            filterFailures = 0
+            return width
+        } catch {
+            filterFailures += 1
+            throw error
+        }
+    }
+
+    private func filterWidth(_ command: CWFilterCommand) async throws -> Int? {
+        func width(at index: Int?, of widths: [Int]) -> Int? { index.flatMap { widths.indices.contains($0) ? widths[$0] : nil } }
+        switch command {
+        case .yaesu(let widths, let hasNarrow):
+            // Some send a digit before the two that count.
+            let code = Int(try await ask("SH0").suffix(2))
+            if code == 0, hasNarrow { return try await ask("NA0") == "1" ? 500 : 2400 }
+            return width(at: code.map { $0 - 1 }, of: widths)
+        case .kenwoodList(let command, let widths): return width(at: Int(try await ask(command)), of: widths)
+        case .kenwoodHertz: return Int(try await ask("FW"))
+        case .elecraft: return Int(try await ask("BW")).map { $0 * 10 }
+        case .icom(let sub): return width(at: Self.fromBCD(try await civ([0x1A, sub])), of: CWFilterCommand.icomWidths)
+        }
+    }
+
+    public func setCWFilterWidth(_ hertz: Int) async throws {
+        guard !transmitting else { throw FTX1Error.alreadyTransmitting }
+        let unknown = FTX1Error.rejected(command: "\(hertz) Hz")
+        guard let command = model.cwFilterCommand, try await mode().isCW else { throw unknown }
+        func index(in widths: [Int]) throws -> Int {
+            guard let index = widths.firstIndex(of: hertz) else { throw unknown }
+            return index
+        }
+        switch command {
+        case .yaesu(let widths, let hasNarrow):
+            let code = String(format: "%02d", try index(in: widths) + 1)
+            if hasNarrow { try await set(hertz <= 500 ? "NA01" : "NA00") }
+            // In the form in which the radio gives it. Where the FT-891 has a digit more, it turns the width on.
+            let extra = try await ask("SH0").count == 3 ? (model == .ft891 ? "1" : "0") : ""
+            try await set("SH0" + extra + code)
+        case .kenwoodList(let command, let widths): try await set(command + String(format: "%02d", try index(in: widths)))
+        case .kenwoodHertz(let widths):
+            _ = try index(in: widths)
+            try await set(String(format: "FW%04d", hertz))
+        case .elecraft: try await set(String(format: "BW%04d", hertz / 10))
+        case .icom(let sub): try await civSet([0x1A, sub] + Self.toBCD(try index(in: CWFilterCommand.icomWidths), bytes: 1))
+        }
+        guard try await filterWidth(command) == hertz else { throw FTX1Error.filterNotConfirmed }
+        filterFailures = 0
     }
 
     public func startReceiving(channel: AudioChannel) async throws -> AsyncStream<AudioChunk> {

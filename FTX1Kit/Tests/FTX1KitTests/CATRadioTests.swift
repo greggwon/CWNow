@@ -17,13 +17,17 @@ private final class SimulatedRadio: @unchecked Sendable {
     var sent: [String] { lock.withLock { _sent } }
     var log: [String] { lock.withLock { _log } }
     var isSending: Bool { lock.withLock { Date() < until } }
+    var allValues: [String: String] { lock.withLock { values } }
     func value(_ key: String) -> String? { lock.withLock { values[key] } }
 
     init(_ model: RadioModel, identity: String? = nil) {
         self.model = model
         self.identity = identity ?? model.ids.sorted().first ?? ""
         values = ["FA": "007030000", "MD0": "3", "MD": "3", "OM0": "3", "BI": "0", "VX": "0", "KS": "018", "KP": "40",
-                  "freq": "0000030700", "mode": "03", "speed": "0085", "bk": "00"]
+                  "freq": "0000030700", "mode": "03", "speed": "0085", "bk": "00", "1A03": "09", "1A02": "09", "NA0": "1",
+                  "BW": "0050", "FW": "0500", "SH0": "10", "SL0": model == .ts990s ? "08" : "10"]
+        // These answer with a digit more. The FT-891 is said to do so too, against its manual.
+        if [.ft710, .ftdx10, .ftdx101, .ft891].contains(model) { values["SH0"] = "010" }
         if model == .ftdx3000 { values["FA"] = "07030000" }
         if case .kenwood = model.language { values["FA"] = "00007030000" }
         master = posix_openpt(O_RDWR | O_NOCTTY)
@@ -75,6 +79,9 @@ private final class SimulatedRadio: @unchecked Sendable {
         case "140C": return body + bytes("speed")
         case "1647": return body + bytes("bk")
         case "1C00": return body + [Date() < until ? 1 : 0]
+        case "1A03" where model != .ic7200 && !model.name.hasPrefix("Xiegu"): return body + bytes(hex)
+        case "1A02" where model == .ic7200: return body + bytes(hex)
+        case _ where hex.hasPrefix("1A0") && body.count == 3 && values[String(hex.prefix(4))] != nil: values[String(hex.prefix(4))] = String(hex.suffix(2))
         case "17FF", "1C0000": until = .distantPast
         case _ where hex.hasPrefix("1C00"): return [0xFA]
         case _ where hex.hasPrefix("05"): values["freq"] = String(hex.dropFirst(2))
@@ -106,7 +113,7 @@ private final class SimulatedRadio: @unchecked Sendable {
             guard values["BI"] == "1", let stored = values["KM\(slot)"] else { return "?;" }
             key(String(stored.dropLast())); return ""
         default:
-            for name in ["FA", "MD0", "MD", "OM0", "BI", "VX", "KS"] where command.hasPrefix(name) && command.count > name.count {
+            for name in ["FA", "MD0", "MD", "OM0", "BI", "VX", "KS", "NA0", "SH0", "SL0", "FW", "BW"] where command.hasPrefix(name) && command.count > name.count {
                 values[name] = String(command.dropFirst(name.count)); return ""
             }
             return "?;"
@@ -128,6 +135,65 @@ private final class SimulatedRadio: @unchecked Sendable {
         #expect(try await radio.frequency() == 14_023_500)
         #expect(try await radio.mode() == .cwL)
         await radio.disconnect()
+    }
+
+    @Test(arguments: RadioModel.allCases.filter { $0 != .ftx1 })
+    func setsTheFilterWidth(model: RadioModel) async throws {
+        let simulated = SimulatedRadio(model)
+        let radio = CATRadio(model: model, portPath: simulated.path, audioDeviceUID: nil)
+        try await radio.connect()
+        guard let filters = model.cwFilters else {
+            #expect(try await radio.cwFilterWidth() == nil)
+            await #expect(throws: FTX1Error.self) { try await radio.setCWFilterWidth(500) }
+            await radio.disconnect()
+            return
+        }
+        #expect(try await radio.cwFilterWidth() == 500)
+        for width in [filters.narrow, filters.wide, filters.medium] {
+            try await radio.setCWFilterWidth(width)
+            #expect(try await radio.cwFilterWidth() == width)
+        }
+        try await radio.setCWFilterWidth(filters.narrow)
+        // What the manuals give for 250 Hz, or 300 Hz on the TS-480.
+        let (key, value): (String, String) = switch model {
+        case .ft710, .ftdx10, .ftdx101: ("SH0", "005")
+        case .ft891: ("SH0", "105")
+        case .ft991a, .ft991, .ftdx3000: ("SH0", "05")
+        case .ts890s, .ts990s: ("SL0", "05")
+        case .ts590s, .ts590sg: ("FW", "0250")
+        case .ts480: ("FW", "0300")
+        case .elecraftK3, .elecraftK4, .elecraftKX2: ("BW", "0025")
+        case .ic7200: ("1A02", "04")
+        default: ("1A03", "04")
+        }
+        #expect(simulated.value(key) == value)
+        // The same numbers mean other widths in SSB.
+        try await radio.tune(to: 7_200_000, mode: .lsb)
+        #expect(try await radio.cwFilterWidth() == nil)
+        await #expect(throws: FTX1Error.self) { try await radio.setCWFilterWidth(filters.medium) }
+        #expect(simulated.value(key) == value)
+        await radio.disconnect()
+    }
+
+    @Test(arguments: RadioModel.allCases)
+    func checksWithoutChangingAnything(model: RadioModel) async throws {
+        let simulated = SimulatedRadio(model)
+        let before = simulated.allValues
+        let report = await RadioCheck.run(model: model, port: simulated.path, baud: model.usualBaud)
+        #expect(!report.contains("nothing more was asked") && !report.contains("not opened"))
+        #expect(report.split(separator: "\n").count == 3 + RadioCheck.questions(for: model).count)
+        #expect(simulated.allValues == before && simulated.sent.isEmpty && !simulated.isSending)
+        // On all but Yaesu radios these transmit.
+        if case .yaesu = model.language {} else { #expect(!simulated.log.contains { $0.hasPrefix("TX") }) }
+    }
+
+    @Test func checkStopsAtAnotherRadio() async throws {
+        let simulated = SimulatedRadio(.ft991)
+        let report = await RadioCheck.run(model: .ft991a, port: simulated.path, baud: 38400)
+        #expect(report.contains("of the Yaesu FT-991, so nothing more was asked"))
+        #expect(simulated.log == ["ID"])
+        let icom = SimulatedRadio(.ic7300, identity: "98")
+        #expect(await RadioCheck.run(model: .ic7300, port: icom.path, baud: 19200).contains("not the address"))
     }
 
     @Test(arguments: textModels)

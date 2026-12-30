@@ -37,3 +37,7 @@
 [QMX CAT commands](https://qrp-labs.com/images/qmx/manuals/cat_1_04_003.pdf),
 [QCX+ manual](https://www.qrp-labs.com/images/qcxp/firmware/1.07/OpMan107.pdf).
 Also [Hamlib](https://github.com/Hamlib/Hamlib), for facts only.
+
+## Filter width
+
+It cannot be set from the app. The QMX answers `FW` with 300 Hz in CW, but its manual gives no way to set it.

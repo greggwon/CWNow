@@ -180,6 +180,21 @@ import Testing
         #expect(await radio.transmitAudit?.warnings == ["Split is on (14.250 MHz)", "TX clarifier is on (-120 Hz)"])
     }
 
+    @Test func setsTheFilterWidth() async throws {
+        let fake = FakeRadio()
+        let radio = try await radio(fake)
+        #expect(try await radio.cwFilterWidth() == 500)
+        try await radio.setCWFilterWidth(250)
+        #expect(fake.setting("SH0") == "005")
+        #expect(try await radio.cwFilterWidth() == 250)
+        await #expect(throws: FTX1Error.self) { try await radio.setCWFilterWidth(260) }
+        // The same number means another width in SSB.
+        try await radio.tune(to: 7_200_000, mode: .lsb)
+        #expect(try await radio.cwFilterWidth() == nil)
+        await #expect(throws: FTX1Error.self) { try await radio.setCWFilterWidth(500) }
+        #expect(fake.setting("SH0") == "005")
+    }
+
     @Test func tunes() async throws {
         let fake = FakeRadio()
         let radio = try await radio(fake)

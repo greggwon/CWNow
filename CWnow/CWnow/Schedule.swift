@@ -187,4 +187,12 @@ nonisolated struct Event: Identifiable, Equatable, Hashable {
     }
 
     func isOn(at now: Date) -> Bool { time <= now && now < end }
+
+    /// Whether a radio tuned to `hertz` would hear it. Near enough counts, as many tune by ear.
+    func isHere(_ hertz: Int64) -> Bool {
+        spots.contains { ($0.frequency - 500...($0.upTo ?? $0.frequency) + 500).contains(hertz) }
+    }
+
+    /// Whether it is a certain station on certain frequencies, rather than an event with many.
+    var isOneStation: Bool { isListening && !spots.isEmpty && spots.allSatisfy { $0.upTo == nil } }
 }

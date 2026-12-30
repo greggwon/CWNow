@@ -22,6 +22,9 @@ struct QRZInfo : View {
 
     var body: some View {
         VStack(spacing: 2) {
+            if let u = URL(string: "http://qrz.com/db/\(station)"), station != "" {
+                Link("QRZ for \(station)",destination: u)
+            }
             Group {
                 if let images {
                     StationPictures(images: images, spare: spare)
@@ -32,7 +35,11 @@ struct QRZInfo : View {
                         .help("Click for more pictures from the QRZ page")
                         .onTapGesture { showPage() }
                 } else {
-                    Text(message)
+                    if station != "" || message != "" {
+                        Text(message)
+                    } else {
+                        Text("No Station Available")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

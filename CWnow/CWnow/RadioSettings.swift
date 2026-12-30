@@ -50,6 +50,8 @@ struct SettingsTabs : View {
                 .tabItem { Label("QRZ", systemImage: "photo") }
             ScheduleSettings()
                 .tabItem { Label("Schedule", systemImage: "calendar") }
+            RecordingSettings()
+                .tabItem { Label("Recordings", systemImage: "waveform") }
         }
     }
 }

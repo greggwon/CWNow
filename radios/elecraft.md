@@ -46,3 +46,7 @@
 [K3S, K3, KX3 and KX2](https://ftp.elecraft.com/K3S/Manuals%20Downloads/K3S&K3&KX3&KX2%20Pgmrs%20Ref,%20G5.pdf),
 [K4](https://ftp.elecraft.com/K4/Manuals%20Downloads/K4%20Programmer's%20Reference,%20rev.%20D5.pdf).
 Also [Hamlib](https://github.com/Hamlib/Hamlib), for facts only.
+
+## Filter width
+
+The command is `BW` and the width in tens of Hz, from Elecraft's manuals. Offered: 250, 500 and 800 Hz. The radio may round it to a width it has. If it does, the app reports that the width was not taken, although the filter did change.

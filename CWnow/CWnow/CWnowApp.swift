@@ -42,8 +42,10 @@ struct CWnowApp: App {
         }
         .modelContainer(sharedModelContainer)
         .commands {
-            // Both open in the user's browser.
             CommandGroup(replacing: .help) {
+                Button("Send Poor Copy…") { CWReceiver.shared.isSendingSession = true }
+                Button("Check My Radio…") { CWReceiver.shared.isCheckingRadio = true }
+                // These open in the user's browser.
                 Link("CWnow Help", destination: URL(string: "https://wonderly.org/cwnow/")!)
                 Link("Privacy Policy", destination: URL(string: "https://wonderly.org/cwnow/privacy.html")!)
             }

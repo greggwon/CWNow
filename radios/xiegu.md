@@ -60,3 +60,7 @@
 [X5105](https://www.rigpix.com/xiegu/xiegu_x5105_manual_v3.pdf),
 G90: [Radioddity](https://radioddity.com/blogs/all/xiegu-g90-cat-and-digital-modes) and [Digirig forum](https://forum.digirig.net/t/xiegu-g90-logic-levels-or-ci-v-for-cat-control/5584).
 Also [Hamlib](https://github.com/Hamlib/Hamlib), for facts only.
+
+## Filter width
+
+It cannot be set from the app. The X6200 manual lists widths, but no command to set one was found, and none is known for the others.

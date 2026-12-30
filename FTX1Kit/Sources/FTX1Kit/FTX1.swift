@@ -106,6 +106,22 @@ public actor FTX1 {
         Int(try await connection().query("PC").dropFirst())
     }
 
+    /// Nil in other modes than CW, which number the widths differently, and when the radio uses its default.
+    public func cwFilterWidth() async throws -> Int? {
+        guard case .yaesu(let widths, _) = RadioModel.ftx1.cwFilterCommand, try await mode().isCW else { return nil }
+        // A digit without a meaning comes first.
+        guard let code = Int(try await connection().query("SH0").dropFirst()), widths.indices.contains(code - 1) else { return nil }
+        return widths[code - 1]
+    }
+
+    public func setCWFilterWidth(_ hertz: Int) async throws {
+        guard !transmitting else { throw FTX1Error.alreadyTransmitting }
+        guard case .yaesu(let widths, _) = RadioModel.ftx1.cwFilterCommand, let index = widths.firstIndex(of: hertz),
+              try await mode().isCW else { throw FTX1Error.rejected(command: "\(hertz) Hz") }
+        try await connection().set(String(format: "SH00%02d", index + 1))
+        guard try await cwFilterWidth() == hertz else { throw FTX1Error.filterNotConfirmed }
+    }
+
     public func signalStrength() async throws -> Double? {
         Int(try await connection().query("SM0")).map(SMeter.yaesu)
     }

@@ -30,7 +30,7 @@ struct DecoderView : View {
                 Button("Clear") {
                     receiver.clearAll()
                 }
-                .help("Clears the decoded text and every station's row.")
+                .help("Clears the decoded text, every station's row and the QRZ details.")
                 Button(isCopied ? "Copied" : "Copy") {
                     copy()
                 }

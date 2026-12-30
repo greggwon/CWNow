@@ -3,6 +3,8 @@ import Foundation
 public enum FTX1Error: Error, Equatable, LocalizedError {
     case radioNotFound
     case codecNotFound
+    case inputNotFound
+    case emptyRecording
     /// Audio had started, then stopped arriving.
     case audioStopped
     case portBusy(String)
@@ -20,6 +22,7 @@ public enum FTX1Error: Error, Equatable, LocalizedError {
     case pttNotConfirmed
     /// A setting needed for sending could not be changed.
     case settingNotConfirmed(String)
+    case filterNotConfirmed
     case microphoneAccessDenied
     case audio(operation: String, status: Int32)
     case notInCWMode
@@ -33,6 +36,8 @@ public enum FTX1Error: Error, Equatable, LocalizedError {
         switch self {
         case .radioNotFound: "No FTX-1 found. Check that it is powered on and connected by USB."
         case .codecNotFound: "The FTX-1's USB audio device was not found."
+        case .inputNotFound: "The audio input was not found. Is it plugged in?"
+        case .emptyRecording: "There is no sound in the recording."
         case .audioStopped: "Audio from the radio stopped."
         case .portBusy(let path): "\(path) is in use by another program."
         case .serial(let op, let code): "Serial \(op) failed: \(String(cString: strerror(code)))"
@@ -47,6 +52,7 @@ public enum FTX1Error: Error, Equatable, LocalizedError {
         case .noPortChosen: "Choose the radio's serial port and audio input in the radio settings."
         case .pttNotConfirmed: "The radio did not confirm the PTT change."
         case .settingNotConfirmed(let name): "The radio did not accept the \(name) setting that sending Morse code needs. Nothing was sent."
+        case .filterNotConfirmed: "The radio did not take that width."
         case .microphoneAccessDenied: "Audio input access is denied. Allow it in System Settings > Privacy & Security > Microphone."
         case .notInCWMode: "The radio is not in a CW mode, so it cannot send Morse code."
         case .cannotSend(let characters): "These characters cannot be sent: \(characters)"

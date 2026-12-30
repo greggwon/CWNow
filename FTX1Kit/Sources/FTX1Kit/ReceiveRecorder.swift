@@ -21,6 +21,13 @@ public final class ReceiveRecorder: @unchecked Sendable {
     /// Input samples not yet averaged into one of the output.
     private var sum: Float = 0
     private var summed = 0
+    /// How much of the next output sample has come in.
+    private var phase = 0.0
+    private var keepsAudio = true
+    /// The newest audio, only in memory, for `session(minutes:about:)`.
+    private var recent: [Int16] = []
+    private var recentEnd = Date.distantPast
+    private static let mostRecent = 10 * 60 * rate
     private var hasFailed = false
     private let onFailure: @Sendable (Error) -> Void
 
@@ -35,19 +42,31 @@ public final class ReceiveRecorder: @unchecked Sendable {
 
     deinit { try? close() }
 
-    public func append(_ chunk: AudioChunk) {
+    /// - Parameter isPrivate: keeps it in memory only, as for a microphone, which may pick up people talking.
+    public func append(_ chunk: AudioChunk, isPrivate: Bool = false) {
+        let now = Date()
         queue.async { [self] in
             // CW audio lies far below the new limit of 6 kHz, so averaging is filter enough.
-            let factor = max(1, Int((chunk.sampleRate / Double(Self.rate)).rounded()))
+            let step = Double(Self.rate) / chunk.sampleRate
+            var new: [Int16] = []
             for sample in chunk.samples {
                 sum += sample
                 summed += 1
-                if summed >= factor {
-                    pending.append(Int16(max(-1, min(1, sum / Float(summed))) * 32767))
-                    sum = 0
-                    summed = 0
-                }
+                phase += step
+                guard phase > 1 - 1e-6 else { continue }
+                let value = Int16(max(-1, min(1, sum / Float(summed))) * 32767)
+                while phase > 1 - 1e-6 { new.append(value); phase -= 1 }
+                sum = 0
+                summed = 0
             }
+            // What was heard before a pause has nothing to do with this.
+            if now.timeIntervalSince(recentEnd) > 5 { recent.removeAll() }
+            recentEnd = now
+            recent += new
+            // Now and then, as it moves everything.
+            if recent.count > Self.mostRecent + 60 * Self.rate { recent.removeFirst(recent.count - Self.mostRecent) }
+            guard keepsAudio, !isPrivate else { return }
+            pending += new
             if pending.count >= Self.rate { attempt(flush) } // Every second.
         }
     }
@@ -58,6 +77,73 @@ public final class ReceiveRecorder: @unchecked Sendable {
         queue.async { [self] in
             attempt { try log(Self.stamp(now, "yyyy-MM-dd HH:mm:ss.SSS") + "  " + text.replacingOccurrences(of: "\n", with: "⏎") + "\n") }
         }
+    }
+
+    /// Whether audio is written to the folder. What was written before stays.
+    public func setKeepsAudio(_ keeps: Bool) {
+        queue.async { [self] in
+            if !keeps { attempt { try flush(); try close() } }
+            keepsAudio = keeps
+        }
+    }
+
+    /// Starts afresh, as what comes next is from somewhere else.
+    public func forgetRecent() { queue.async { [self] in recent.removeAll() } }
+
+    /// Deletes the recordings and the log, also what is only in memory.
+    public func deleteAll() throws {
+        try queue.sync {
+            pending.removeAll()
+            recent.removeAll()
+            try close()
+            for name in try recordings() + ["log.txt"] {
+                let url = folder.appending(path: name)
+                if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            }
+        }
+    }
+
+    /// Bytes used by the recordings and the log.
+    public func size() -> Int {
+        queue.sync {
+            (((try? recordings()) ?? []) + ["log.txt"]).reduce(0) { total, name in
+                total + ((try? folder.appending(path: name).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        }
+    }
+
+    /// Puts the newest audio, and the log of that time, into one zip file to send to somebody.
+    ///
+    /// - Parameter about: text to go with it.
+    public func session(minutes: Double, about: String) throws -> URL {
+        let (samples, end, log) = queue.sync {
+            (Array(recent.suffix(Int(minutes * 60) * Self.rate)), recentEnd,
+             (try? String(contentsOf: folder.appending(path: "log.txt"), encoding: .utf8)) ?? "")
+        }
+        guard !samples.isEmpty else { throw FTX1Error.emptyRecording }
+        let start = end.addingTimeInterval(-Double(samples.count) / Double(Self.rate))
+        let name = "CWnow " + Self.stamp(start, "yyyy-MM-dd HHmm'Z'")
+        // Text comes some time after the audio it was read from.
+        let from = Self.stamp(start, "yyyy-MM-dd HH:mm:ss"), to = Self.stamp(end.addingTimeInterval(20), "yyyy-MM-dd HH:mm:ss")
+        let lines = log.split(separator: "\n").filter { $0.prefix(19) >= from && $0.prefix(19) <= to }
+
+        let place = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let files = place.appending(path: name)
+        try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: files) }
+        try (Self.header(samples: samples.count) + samples.withUnsafeBytes { Data($0) }).write(to: files.appending(path: "audio.wav"))
+        try Data(lines.joined(separator: "\n").utf8).write(to: files.appending(path: "decoded.txt"))
+        try Data("\(about)\nAudio from \(Self.stamp(start, "yyyy-MM-dd HH:mm:ss.SSS")) UTC\n".utf8).write(to: files.appending(path: "about.txt"))
+
+        // The system makes a zip file of a folder that is to be uploaded.
+        let zip = place.appending(path: name + ".zip")
+        var problem: NSError?, copying: Result<Void, Error> = .success(())
+        NSFileCoordinator().coordinate(readingItemAt: files, options: .forUploading, error: &problem) { url in
+            copying = Result { try FileManager.default.copyItem(at: url, to: zip) }
+        }
+        if let problem { throw problem }
+        try copying.get()
+        return zip
     }
 
     /// Writes out what is left and closes the file. Recording starts a new one if more arrives.
@@ -103,11 +189,14 @@ public final class ReceiveRecorder: @unchecked Sendable {
         try open.close()
     }
 
-    /// Deletes only recordings of its own.
-    private func removeOldest() throws {
-        let recordings = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+    /// Only recordings of its own, the oldest first.
+    private func recordings() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path)
             .filter { $0.wholeMatch(of: /\d{8}T\d{6}\.\d{3}Z\.wav/) != nil }.sorted()
-        for name in recordings.dropLast(filesKept) {
+    }
+
+    private func removeOldest() throws {
+        for name in try recordings().dropLast(filesKept) {
             try FileManager.default.removeItem(at: folder.appending(path: name))
         }
     }

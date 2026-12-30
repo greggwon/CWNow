@@ -84,7 +84,7 @@ This applies to the FT-991A, FT-991, FT-891, FTDX10, FTDX101 and FTDX3000.
 ## FT-991
 
 **Setup**
-- As for the [FT-991A](#ft-991a). Its menus are expected to have the same numbers, so go by their names: CAT RATE, CAT RTS and PC KEYING.
+- As for the [FT-991A](#ft-991a). Its CAT manual gives the menus the same numbers.
 
 **Assumptions**
 - Same commands as the FT-991A. The app tells the two apart by identity, so choose the right one.
@@ -159,3 +159,18 @@ Operating manuals:
 [FT-991A](https://www.manualslib.com/manual/2717394/Yaesu-Ft-991a.html).
 
 Also [N3FJP's notes on Yaesu CW](https://n3fjp.com/help/CWRIYAESU.pdf) and [Hamlib](https://github.com/Hamlib/Hamlib), for facts only.
+
+## Filter width
+
+The command is `SH0`, with a number for the width. Offered: 250, 500 and 800 Hz.
+
+| Radio | 250 / 500 / 800 Hz | Source |
+|---|---|---|
+| FTX-1 | 05 / 10 / 12 | **Works on a real radio** |
+| FTDX10, FTDX101D/MP | 05 / 10 / 12 | Yaesu's CAT manuals |
+| FT-710 | 05 / 10 / 12 | Hamlib. The CAT manual was not checked for this |
+| FT-991A, FT-991, FT-891, FTDX3000 | 05 / 10 / 11 | Yaesu's CAT manuals |
+
+**Assumptions**
+- FT-991A, FT-991, FT-891 and FTDX3000: widths up to 500 Hz need Narrow on, and wider ones Narrow off. The app sets `NA0` to match, so the radio's NAR indicator changes.
+- FT-891: Yaesu's manual gives `SH0` two digits. Hamlib sends one more before them. The app follows the form of the radio's own answer.
