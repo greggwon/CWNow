@@ -398,6 +398,9 @@ struct NewLogEntry : View {
         let entry = LogItem(timestamp: timestamp, callsign: call, frequency: usedFrequency,
                             mode: mode, comment: comment)
         details.store(in: entry)
+        let receiver = CWReceiver.shared
+        // Only if the radio is still there.
+        if receiver.frequency == usedFrequency { entry.event = receiver.heardEvent ?? (receiver.event == .pota ? "POTA" : "") }
         modelContext.insert(entry)
         try? modelContext.save()
         CWReceiver.shared.contactLogged()

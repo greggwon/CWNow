@@ -637,6 +637,51 @@ final class CWReceiver {
         }
     }
 
+    /// Whether the last `listen` ended early because the radio was tuned elsewhere, such as by the user.
+    private(set) var wasTunedAway = false
+
+    /// Tunes the radio to a frequency, listens there, and returns every character that was read, even if it makes no sense.
+    /// It only receives, and leaves the radio on that frequency.
+    ///
+    /// Ends early if the radio is tuned elsewhere or disconnected, or if something is to be sent.
+    /// - Parameters:
+    ///   - freq: in Hz.
+    ///   - timeInterval: in seconds.
+    ///   - isEnough: is given what has been read so far, five times a second. Return true to stop listening.
+    /// - Returns: What was read, with ` / ` between signals on different tones. Empty if there was nothing, or if the radio could not be
+    ///   tuned: see `tuneError`.
+    func listen(_ freq: Double, timeInterval: Int, until isEnough: (String) -> Bool = { _ in false }) async -> String {
+        let hertz = Int64(freq.rounded()), clock = ContinuousClock()
+        wasTunedAway = false
+        guard isConnected, !isSending, !isWaiting else { return "" }
+        let newMode = mode?.isCW == true ? mode : Band.usualMode(like: .CWU, at: hertz)?.radio ?? .cwU
+        await tune(to: hertz, mode: newMode)
+        guard tuneError == nil, frequency == hertz else { return "" }
+        let end = clock.now + .seconds(timeInterval)
+        var elsewhere: ContinuousClock.Instant?
+        /// By tone. The decoder soon forgets those that sent only a little.
+        var heard: [Int: String] = [:]
+        var text: String { heard.sorted { $0.key < $1.key }.map(\.value).joined(separator: " / ") }
+        // The decoder first has to notice that the radio was tuned.
+        try? await Task.sleep(for: .milliseconds(500))
+        while isConnected, !isSending, !isWaiting, !Task.isCancelled {
+            // One reading may be from before the radio was tuned.
+            if frequency == hertz {
+                elsewhere = nil
+                for fragment in heardHere { heard[fragment.id] = fragment.text }
+            } else {
+                elsewhere = elsewhere ?? clock.now
+                if let elsewhere, clock.now - elsewhere > .milliseconds(1500) {
+                    wasTunedAway = true
+                    break
+                }
+            }
+            if isEnough(text) || clock.now >= end { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return text
+    }
+
     /// The user's callsign, learned from what they send. Others send it often, so the decoder should expect it.
     nonisolated private static let ownCallKey = "ownCall"
     nonisolated private static var expectedCalls: Set<String> {
@@ -980,6 +1025,7 @@ final class CWReceiver {
             var lastReport = 0
             var shown = ""
             var shownStations: [PileupDecoder.Station] = []
+            var shownFragments: [PileupDecoder.Fragment] = []
             var awaited: Int?
             for await chunk in audio {
                 received.blocks.add(1, ordering: .relaxed)
@@ -1035,6 +1081,11 @@ final class CWReceiver {
                 if latestStations != shownStations {
                     shownStations = latestStations
                     await self?.show(latestStations)
+                }
+                let fragments = current.fragments
+                if fragments != shownFragments {
+                    shownFragments = fragments
+                    await self?.hear(fragments)
                 }
                 let reportDue = chunk.position - lastReport > Int(chunk.sampleRate / 2)
                 let latest = current.tentativeText
@@ -1192,8 +1243,8 @@ final class CWReceiver {
         }
     }
 
-    /// Everybody heard since the radio was tuned here, also those cleared from the rows.
-    private(set) var heardHere: [PileupDecoder.Station] = []
+    /// What was read since the radio was tuned here, however little, also from those cleared from the rows.
+    private(set) var heardHere: [PileupDecoder.Fragment] = []
     /// How far the station sending right now stands above the noise, in dB. Nil if nobody is.
     var signalNow: Double? {
         keying.station.load(ordering: .relaxed) < 0 ? nil : Double(keying.signalToNoise.load(ordering: .relaxed)) / 10
@@ -1203,8 +1254,9 @@ final class CWReceiver {
     /// Shows a reason again that tuning back has removed.
     func keepTuneError(_ reason: String) { tuneError = reason }
 
+    private func hear(_ fragments: [PileupDecoder.Fragment]) { heardHere = fragments }
+
     private func show(_ latest: [PileupDecoder.Station]) {
-        heardHere = latest
         board.update(latest)
         for station in latest where station.text.count != textLengths[station.id] ?? 0 {
             if station.text.count > textLengths[station.id] ?? 0 { lastActive[station.id] = Date() }

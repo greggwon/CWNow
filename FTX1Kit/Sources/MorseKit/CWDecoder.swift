@@ -23,6 +23,9 @@ public struct CWDecoder: Sendable {
     /// Everybody heard lately. See `PileupDecoder`.
     public var stations: [PileupDecoder.Station] { pileup.stations }
 
+    /// Every character read lately, however little there is on a tone. It may be nonsense.
+    public var fragments: [PileupDecoder.Fragment] { pileup.fragments }
+
     /// Callsigns likely to be sent, above all the user's own.
     public var expectedCalls: Set<String> {
         get { pileup.expectedCalls }

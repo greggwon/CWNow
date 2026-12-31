@@ -11,6 +11,14 @@ import Testing
         #expect(SpotHearing(of: "N7ABC/P", in: ["TU DE N7ABC/P"]) == .station)
     }
 
+    @Test func findsBaseCallsigns() {
+        #expect(CWDecoder.baseCallsign("w5abc/p ") == "W5ABC")
+        #expect(CWDecoder.baseCallsign("VE7VAK/W7") == "VE7VAK")
+        #expect(CWDecoder.baseCallsign("VE3/K5A") == "K5A")
+        #expect(CWDecoder.baseCallsign("KC8BQP") == "KC8BQP")
+        #expect(CWDecoder.baseCallsign("") == "")
+    }
+
     @Test func tellsOthersFromNoise() {
         #expect(SpotHearing(of: "KC8BQP", in: ["K4ARQ TU 5NN OH"]) == .morse)
         #expect(SpotHearing(of: "KC8BQP", in: ["UR 5NN QC BK"]) == .morse)

@@ -142,6 +142,14 @@ final class LogItem {
     var name: String = ""
     /// The other station's, such as `SC`.
     var state: String = ""
+    /// What was being called there when it was logged, such as `POTA`. Empty if not known.
+    var event: String = ""
+    /// Whether it seems to be a contact with a park. `CQ POTA` often comes before the part that is in the comment.
+    var isParkContact: Bool {
+        event == "POTA" || [comment, exchangeSent, exchangeReceived].contains {
+            $0.uppercased().split { !$0.isLetter && !$0.isNumber }.contains("POTA")
+        }
+    }
     /// When it was last saved to a file for other programs. Nil if never, or if it was changed since.
     var exported: Date?
     private var modeName: String = RadioMode.CWU.rawValue

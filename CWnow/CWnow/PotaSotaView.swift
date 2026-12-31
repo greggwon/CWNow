@@ -45,6 +45,7 @@ struct SpotList : View {
     let now: Date
     @State private var receiver = CWReceiver.shared
     @State private var finder = SignalFinder.shared
+    @Query(sort: \LogItem.timestamp, order: .reverse) private var logs: [LogItem]
     @AppStorage("spots.nearestFirst") private var nearestFirst = false
     /// Such as `40m`. Empty for all.
     @AppStorage("spots.band") private var band = ""
@@ -121,7 +122,7 @@ struct SpotList : View {
                             .cornerRadius(6)
                         Group {
                             ForEach(shownFor(b)) { spot in
-                                SpotView(spot: spot, now: now)
+                                SpotView(spot: spot, now: now, worked: contact(with: spot))
                                     .padding(4)
                                     .background(Gradient(colors:[.green.opacity(0.3),.yellow.opacity(0.2)]))
                                     .cornerRadius(6)
@@ -139,17 +140,37 @@ struct SpotList : View {
         }
     }
     
+    /// Today's contact with that station, rather one on the same band. The day is that of UTC, by which parks are counted.
+    private func contact(with spot: Spot) -> SpotView.Worked? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let start = calendar.startOfDay(for: now), call = CWDecoder.baseCallsign(spot.call), band = Band.name(for: spot.frequency)
+        // The latest come first.
+        let today = logs.prefix { $0.timestamp >= start }
+        let same = today.filter { CWDecoder.baseCallsign($0.callsign) == call }
+        if let entry = same.first(where: { Band.name(for: $0.frequency) == band }) { return .init(entry: entry, certainty: .here) }
+        // Another callsign may be sent there than the one reported. But not if that station is reported elsewhere.
+        let likely = today.first { entry in
+            abs(entry.frequency - spot.frequency) <= 300 && entry.isParkContact
+                && !spots.contains { CWDecoder.baseCallsign($0.call) == CWDecoder.baseCallsign(entry.callsign) }
+        }
+        if let likely { return .init(entry: likely, certainty: .likely) }
+        return same.first.map { .init(entry: $0, certainty: .otherBand) }
+    }
+
     @ViewBuilder private var findButton: some View {
         if finder.isSearching {
             Button("Stop") { Task { await finder.stop(returning: true) } }
                 .help("Stops looking, and tunes the radio back to where it was.")
         } else {
             let here = receiver.frequency.map { Band.name(for: $0) } ?? "", count = SignalFinder.reachable(spots).count
-            Button("Find Signals", systemImage: "antenna.radiowaves.left.and.right") { finder.start(with: spots) }
+            Button("Find Signals", systemImage: "antenna.radiowaves.left.and.right") {
+                finder.start(with: spots, worked: Set(spots.filter { contact(with: $0)?.certainty == .here }.map(\.id)))
+            }
                 .disabled(!receiver.isConnected || receiver.isSending || receiver.isWaiting || count == 0)
                 .help(!receiver.isConnected ? "Connect the radio first."
                       : count == 0 ? "No stations are reported on the band the radio is on."
-                      : "Listens for each of the \(count) stations on \(here), up to 15 seconds each, and shows which can be heard. It does not transmit, and tunes back afterward.")
+                      : "Listens for each of the \(count) stations on \(here), up to 15 seconds each, and shows which can be heard. Those not tried yet come first, and those worked today last. It does not transmit, and tunes back afterward.")
         }
     }
 
@@ -180,6 +201,29 @@ struct SpotList : View {
 struct SpotView : View {
     let spot: Spot
     let now: Date
+    /// A contact in today's log that is, or may be, with the station.
+    struct Worked {
+        enum Certainty { case here, otherBand, likely }
+        let entry: LogItem
+        let certainty: Certainty
+
+        var title: String {
+            switch certainty {
+            case .here: "Worked today"
+            case .otherBand: "Worked on \(Band.name(for: entry.frequency))"
+            case .likely: "Likely worked"
+            }
+        }
+        var explanation: String {
+            let logged = "In your log: \(entry.callsign) on \(entry.frequency.megahertz) MHz, \(entry.timestamp.logTime) UTC."
+            switch certainty {
+            case .here: return logged
+            case .otherBand: return logged + " Parks on the Air counts another band as another contact."
+            case .likely: return logged + " That was a park on this frequency, but with another callsign than the one reported."
+            }
+        }
+    }
+    var worked: Worked?
     @State private var receiver = CWReceiver.shared
     var body : some View {
         HStack {
@@ -190,6 +234,14 @@ struct SpotView : View {
                 Text(age)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let worked {
+                    Label(worked.title, systemImage: worked.certainty == .here ? "checkmark.seal.fill" : "checkmark.seal")
+                        .font(.caption)
+                        .bold(worked.certainty == .here)
+                        .foregroundStyle(.blue)
+                        .lineLimit(1)
+                        .help(worked.explanation)
+                }
             }
             .frame(width: 120, alignment: .leading)
             VStack(alignment: .leading) {
@@ -231,6 +283,22 @@ struct SpotView : View {
                     .help(spot.comments)
             }
             Spacer()
+            // Takes up its place when it is empty too, so that the columns line up.
+            HStack(alignment: .firstTextBaseline) {
+                if let heard = SignalFinder.shared.result(for: spot)?.text, !heard.isEmpty {
+                    Text("Heard:")
+                        .foregroundColor(.accentColor)
+                    // The end is kept, because the callsign is often there.
+                    Text(heard)
+                        .lineLimit(2)
+                        .truncationMode(.head)
+                        .textSelection(.enabled)
+                        .help(heard)
+                }
+            }
+            .font(.caption)
+            .bold()
+            .frame(width: 200, alignment: .leading)
             HeardView(spot: spot, now: now)
             if let link = spot.link {
                 Link(destination: link) { Image(systemName: "safari") }
@@ -272,7 +340,10 @@ struct HeardView : View {
     var body : some View {
         VStack(alignment: .leading) {
             if finder.isListening(for: spot) {
-                ProgressView().controlSize(.small)
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.small)
+                    Text("Listening…").font(.caption)
+                }
             } else if let result = finder.result(for: spot) {
                 switch result.hearing {
                 case .station:
@@ -301,10 +372,13 @@ struct HeardView : View {
     }
 
     private var explanation: String {
+        if finder.isListening(for: spot) { return "Listening for \(spot.call) for up to \(SignalFinder.longestStay) seconds. It does not transmit." }
         guard let result = finder.result(for: spot) else { return "" }
         switch result.hearing {
         case .station: return "The callsign \(spot.call) was heard here: \(result.text)"
+        case .morse where result.text.isEmpty: return "A signal was heard here, but too little of it to read."
         case .morse: return "Morse code was heard here, but not the callsign \(spot.call): \(result.text)"
+        case .nothing where !result.text.isEmpty: return "No clear signal was heard here. These characters may only be noise: \(result.text)"
         case .nothing: return "Nothing was heard here in 15 seconds. The station may have been listening."
         }
     }
@@ -326,8 +400,10 @@ struct HeardView : View {
              region: "US-NC", time: .now.addingTimeInterval(-27 * 60), spotter: "N4XYZ", comments: "QRT soon", position: Place(latitude: 35.60, longitude: -82.55)),
     ]
     SpotList(title: "spots list", spots: spots, updated: .now, problem: nil, now: .now)
+        .modelContainer(for: LogItem.self, inMemory: true)
 }
 
 #Preview("PotaSotaView") {
     PotaSotaView()
+        .modelContainer(for: LogItem.self, inMemory: true)
 }

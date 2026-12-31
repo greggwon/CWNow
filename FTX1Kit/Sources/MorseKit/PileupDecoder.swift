@@ -131,6 +131,18 @@ public struct PileupDecoder: Sendable {
 
     /// The station most worth following: the strongest sending now, but whoever is being
     /// followed keeps the floor until a second after falling silent.
+    /// What was read on each tone, also where it is too little to count as a station.
+    public struct Fragment: Sendable, Equatable {
+        public let id: Int
+        public let text: String
+    }
+    var fragments: [Fragment] {
+        channels.flatMap(\.voices).filter { $0.isWorthShowing || $0.isKeying }.sorted { $0.id < $1.id }.compactMap { voice in
+            let text = voice.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return text.isEmpty ? nil : Fragment(id: voice.id, text: text)
+        }
+    }
+
     func followed(besides current: Int?) -> Int? {
         var best: (id: Int, strength: Float)?
         for channel in channels where channel.threshold.hasSignal {
@@ -243,6 +255,9 @@ public struct PileupDecoder: Sendable {
             guard let dah, let own = self.dah, abs(log(dah / own)) > 0.1, Keying(timing.habits) != .hand else { return .same }
             return distance > 0.7 ? .other : .unsure
         }
+
+        /// A few marks on a steady pitch, which is more than noise makes.
+        var isKeying: Bool { error < 1.5 && wander < 4 && marks >= 3 }
 
         /// Noise has no steady pitch, and reads mostly as E, T and I.
         var isWorthShowing: Bool {
