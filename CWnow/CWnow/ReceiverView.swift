@@ -46,7 +46,12 @@ struct ReceiverView : View {
                             .border(.primary, width:1)
                     }
                 }                   .padding(4)
-                    .background(Gradient(colors: [.green.opacity(0.1), .green.opacity(0.15)]))
+                    .background(Gradient(colors: [.green.opacity(0.2),
+//                        .green.opacity(0.25),
+//                        .green.opacity(0.25),
+//                        .green.opacity(0.15),
+//                        .green.opacity(0.10),
+                        .green.opacity(0.15)]))
                     .overlay {
                         RoundedRectangle(cornerRadius:6)
                             .stroke(.primary, lineWidth:1)

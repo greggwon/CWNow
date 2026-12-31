@@ -12,7 +12,10 @@ struct LogView : View {
     @Query(sort: \LogItem.timestamp, order: .reverse) private var allLogs: [LogItem]
     var body : some View {
         VStack {
-            Text("Logs (times in UTC)")
+            HStack {
+                Text("Logs (times in UTC)")
+                ExportLog(logs: allLogs)
+            }
             // A List scrolls by itself. Inside a ScrollView it would have no height.
             List(allLogs) { log in
                 LogEntry(entry:log)

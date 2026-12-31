@@ -15,6 +15,18 @@ It is made for real signals: weak, fading, and sent by hand with uneven timing.
 
 ## What it does
 
+**The button bar** above the list of frequencies holds the main actions:
+
+| Button | What it does |
+|---|---|
+| **+** | Keeps the radio's frequency and mode, with your messages, in the list below. **Store**, beside the messages, does the same |
+| **Ear** | Chooses what to listen to: the radio, a microphone or a recording. Also has **Send Poor Copy** |
+| **Speaker** | Reads the received text aloud, or not |
+| **Stethoscope** | **Check My Radio** |
+| **Gear** | Settings |
+
+Hiding the sidebar hides the bar as well. Settings is also in the **CWnow** menu, and Check My Radio and Send Poor Copy are in the **Help** menu.
+
 **Receiving**
 - Decodes every station it hears in the passband, up to 8, each in its own row with callsign, tone and speed.
 - Follows each sender's speed, from about 6 to 50 WPM.
@@ -37,14 +49,19 @@ It is made for real signals: weak, fading, and sent by hand with uneven timing.
 - **CW Sched:** lists W1AW code practice and CW events for the next days, and tunes the radio to them. The list comes from `https://wonderly.org/cwnow/events.json`. In Settings > Schedule you can choose another web address or a file, and save a copy to edit. While the radio is on the frequency of something scheduled now, the QSOs tab says so above the rows. W1AW, for one, may go a quarter of an hour without sending its callsign.
 - **POTA SOTA:** lists the CW stations now on the air from parks, as reported on pota.app, with the bearing and distance to each, and tunes the radio to them. Sort them by newest or nearest, and choose a band. Bearings are from true north and need your grid square in Settings > My Station; CWnow fills it in from your callsign if it can. It asks pota.app once a minute while the tab is open. SOTA spots are not included.
 - **Filter:** Wide, Medium or Narrow above the rows sets the receive filter in the radio: 800, 500 or 250 Hz, or the nearest it has. It shows in CW, for radios that can be told their filter width. Narrow helps with a weak station once it is tuned to your usual tone; stations further away are then not heard or decoded.
-- **Listen without a radio cable:** the ear button beside the connection status chooses between the radio, a microphone or other audio input, and a recording, which is played aloud while CWnow reads it. This suits practice sessions on VHF and UHF radios: put the speaker near the microphone. Tones from about 450 to 1000 Hz read best. There is no radio to control, so sending and tuning are off.
-- **Send Poor Copy:** in the Help menu. It makes one zip file of the last 2, 5 or 10 minutes: the audio, what was read, and a note on what was really sent. Settings > Recordings chooses whether radio audio is kept on disk, and deletes it.
-- **Check My Radio:** in the Help menu, for helping with radios that have not been tested. It asks the chosen radio about its settings and makes a report you can copy or save. It only reads: it changes nothing in the radio and does not transmit. Reception stops meanwhile.
+- **Listen without a radio cable:** the ear in the button bar chooses between the radio, a microphone or other audio input, and a recording, which is played aloud while CWnow reads it. This suits practice sessions on VHF and UHF radios: put the speaker near the microphone. Tones from about 450 to 1000 Hz read best. There is no radio to control, so sending and tuning are off.
+- **Send Poor Copy:** under the ear in the button bar, and in the Help menu. It makes one zip file of the last 2, 5 or 10 minutes: the audio, what was read, and a note on what was really sent. Settings > Recordings chooses whether radio audio is kept on disk, and deletes it.
+- **Check My Radio:** the stethoscope in the button bar, and in the Help menu, for helping with radios that have not been tested. It asks the chosen radio about its settings and makes a report you can copy or save. It only reads: it changes nothing in the radio and does not transmit. Reception stops meanwhile.
 - **Stop** ends a message that is going out.
+
+- **Read aloud:** the speaker in the button bar. **After Each Over** speaks once the other station stops, so you can copy the code by ear first and then hear whether you were right. **As Words Settle** follows a few words behind, and suits long bulletins, which have no overs. Callsigns are spoken in phonetics, and doubtful words as "unclear". Abbreviations can be said in full or as sent. If CWnow listens by microphone, use headphones, or it will hear the voice.
+- **Look up a callsign:** double-click it in the decoded text. The QRZ box shows that station, with a link to its page, and stays with it while the callsign is selected.
 
 **Logging and frequencies**
 - Click a callsign to log the contact. The comment is filled in with what was sent and received. If no callsign was recognised, the row shows **Log…** instead.
-- **Store** keeps a frequency, its mode and your messages in the sidebar. Click the entry to go back to them.
+- Each contact also has room for the reports and exchange both ways, and the other station's name and state. The reports, exchange and state are filled in if the text tells them. They are guesses, so check them before you log.
+- **Export Log**, on the Logs tab, saves an ADIF file for Logbook of The World (LoTW), QRZ or another logging program. **New Contacts** are those not exported yet, or changed since. For LoTW, sign and upload the file with ARRL's TQSL program. Contacts in data modes or outside the bands are left out.
+- **+** or **Store** keeps a frequency, its mode and your messages in the sidebar. Click the entry to go back to them.
 
 ## Reading the display
 

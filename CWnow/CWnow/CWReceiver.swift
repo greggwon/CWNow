@@ -42,6 +42,7 @@ final class CWReceiver {
     /// Clears the decoded text and every row, as if CLR was pressed in each.
     func clearAll() {
         text = ""
+        Speaker.shared.stop()
         for slot in stations { clear(slot) }
         clearing = Clearing(call: nil)
     }
@@ -749,6 +750,7 @@ final class CWReceiver {
     /// Sends `first`, and then whatever `next` returns until that is nil. Returns true if all of it was sent.
     private func transmit(_ first: Outgoing, with radio: any Transceiver, next: (() -> Outgoing?)? = nil) async -> Bool {
         isSending = true
+        Speaker.shared.stop()
         sendError = nil
         transmitReading = nil
         transmitDate = Date()
@@ -1205,6 +1207,7 @@ final class CWReceiver {
                 turns = nil
             }
         }
+        Speaker.shared.hear(finished)
         // Final text comes well after it was sent; the rest shows what was on the screen meanwhile.
         if !finished.isEmpty { recorder?.note("RX FINAL \(finished)") }
         if !latest.isEmpty { recorder?.note("RX SHOWN \(latest)") }

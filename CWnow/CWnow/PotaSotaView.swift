@@ -48,49 +48,79 @@ struct SpotList : View {
     @AppStorage("spots.band") private var band = ""
     var body : some View {
         VStack(spacing:4) {
-            Text(title)
-                .font(.title)
-                .foregroundColor(.accentColor)
-            HStack {
-                Picker("Sort by", selection: $nearestFirst) {
-                    Text("Newest").tag(false)
-                    Text("Nearest").tag(true)
+            VStack( spacing:0) {
+                Text(title)
+                    .font(.title)
+                    .foregroundColor(.accentColor)
+                HStack {
+                    Picker("Sort by", selection: $nearestFirst) {
+                        Text("Newest").tag(false)
+                        Text("Nearest").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .disabled(receiver.ownPlace == nil)
+                    Picker("Band", selection: $band) {
+                        Text("All").tag("")
+                        ForEach(bands, id: \.self) { Text($0).tag($0) }
+                    }
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .disabled(receiver.ownPlace == nil)
-                Picker("Band", selection: $band) {
-                    Text("All").tag("")
-                    ForEach(bands, id: \.self) { Text($0).tag($0) }
+                HStack {
+                    if let updated {
+                        Text("\(band.isEmpty ? "" : "\(shown.count) of ")\(spots.count) on the air, as of \(updated.formatted(date: .omitted, time: .shortened))")
+                            .foregroundStyle(.secondary)
+                    }
+                    if let problem {
+                        Text("Not up to date: \(problem)")
+                            .foregroundStyle(.red)
+                    }
                 }
-                .fixedSize()
-            }
-            HStack {
-                if let updated {
-                    Text("\(band.isEmpty ? "" : "\(shown.count) of ")\(spots.count) on the air, as of \(updated.formatted(date: .omitted, time: .shortened))")
-                        .foregroundStyle(.secondary)
+                .font(.caption)
+            }                            .padding(4)
+                .frame(maxWidth:.infinity)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(.primary, lineWidth:1)
                 }
-                if let problem {
-                    Text("Not up to date: \(problem)")
-                        .foregroundStyle(.red)
-                }
-            }
-            .font(.caption)
+                .background(Gradient(colors: [.gray.opacity(0.5),.gray.opacity(0.2)]))
 
-            RoundedRectangle(cornerRadius: 2)
-                .frame(height:2)
-                .padding(.horizontal, 8)
+//            RoundedRectangle(cornerRadius: 2)
+//                .frame(height:2)
+//                .padding(.horizontal, 8)
             ScrollView {
                 if shown.isEmpty {
                     Text(updated != nil ? "No CW stations are reported now\(band.isEmpty ? "" : " on \(band)")" : problem == nil ? "Looking for spots…" : "")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth:.infinity)
                 }
-                ForEach(shown) { spot in
-                    SpotView(spot: spot, now: now)
-                        .padding(4)
-                        .background(Gradient(colors:[.green.opacity(0.3),.yellow.opacity(0.2)]))
-                        .cornerRadius(6)
+                ForEach(bands.filter { !shownFor($0).isEmpty }, id: \.self) { b in
+                    VStack(spacing:2) {
+                        HStack {
+                            if let frq = freqForBand(b), let r = Band.freqRangeFor(b) {
+                                Text("\(b) - \(frq)mhz: \(r)")
+                            } else {
+                                Text(b)
+                            }
+                        }.bold()
+                            .font(.title)
+                            .padding(4)
+                            .frame(maxWidth:.infinity)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(.primary, lineWidth:1)
+                            }
+                            .background( .blue.opacity(0.4))
+                            .cornerRadius(6)
+                        Group {
+                            ForEach(shownFor(b)) { spot in
+                                SpotView(spot: spot, now: now)
+                                    .padding(4)
+                                    .background(Gradient(colors:[.green.opacity(0.3),.yellow.opacity(0.2)]))
+                                    .cornerRadius(6)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -100,6 +130,15 @@ struct SpotList : View {
             RoundedRectangle(cornerRadius: 6)
                 .stroke(.primary, lineWidth: 1)
         }
+    }
+    
+    private func freqForBand( _ bnd: String ) -> String? {
+        return Band.baseFreq(bnd)
+    }
+    
+    private func shownFor(_ band: String ) -> [Spot] {
+        // Must not set `self.band`: that is the user's choice, and changing it here draws the list again without end.
+        shown.filter { Band.name(for: $0.frequency) == band }
     }
 
     /// Those with a station now, and the one chosen, from the lowest up.
@@ -202,6 +241,24 @@ struct SpotView : View {
     }
 }
 
-#Preview {
+#Preview("spots" ) {
+    // Made up, in the order the app has them: the latest report first.
+    let spots : [Spot] = [
+        Spot(id: "1", call: "K1ABC", frequency: 14_061_000, mode: "CW", reference: "US-0001", place: "Sample National Park",
+             region: "US-ME", time: .now, spotter: "W5XYZ", comments: "599 in OK", position: Place(latitude: 44.35, longitude: -68.21)),
+        Spot(id: "2", call: "W8ABC", frequency: 7_034_500, mode: "CW", reference: "US-0002", place: "Sample State Park",
+             region: "US-OH", time: .now.addingTimeInterval(-3 * 60), spotter: "W8ABC", comments: "", position: Place(latitude: 39.96, longitude: -83.00)),
+        Spot(id: "3", call: "N7ABC/P", frequency: 14_058_200, mode: "CW", reference: "US-0003", place: "Sample National Wildlife Refuge with a Long Name",
+             region: "US-WA,US-OR", time: .now.addingTimeInterval(-8 * 60), spotter: "K6XYZ", comments: "QRP 5 W, weak with fading, call again after the pileup", position: Place(latitude: 45.60, longitude: -121.18)),
+        // Without a position: no bearing or distance.
+        Spot(id: "4", call: "VE3ABC", frequency: 10_112_000, mode: "CW", reference: "CA-0004", place: "Sample Provincial Park",
+             region: "CA-ON", time: .now.addingTimeInterval(-15 * 60), spotter: "RBN", comments: "17 dB 20 WPM", position: nil),
+        Spot(id: "5", call: "K4ABC", frequency: 7_029_000, mode: "CW", reference: "US-0005", place: "Sample State Forest",
+             region: "US-NC", time: .now.addingTimeInterval(-27 * 60), spotter: "N4XYZ", comments: "QRT soon", position: Place(latitude: 35.60, longitude: -82.55)),
+    ]
+    SpotList(title: "spots list", spots: spots, updated: .now, problem: nil, now: .now)
+}
+
+#Preview("PotaSotaView") {
     PotaSotaView()
 }

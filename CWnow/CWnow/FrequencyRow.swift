@@ -51,6 +51,14 @@ struct FrequencyRow : View {
                 .help("Rename")
             }
         }
+        .padding(4)
+        .cornerRadius(6)
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(.primary, lineWidth:1)
+        }
+        .background(Gradient(colors:[.white.opacity(0.8), .gray.opacity(0.6)]))
+        .cornerRadius(6)
         .contextMenu {
             Button("Rename") { isNaming = true }
             Button("Update to Current Setup") {

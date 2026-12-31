@@ -5,12 +5,15 @@
 //  Created by gregg on 12/24/26.
 //
 
+import MorseKit
 import SwiftUI
 import SwiftData
 
 struct DecoderView : View {
     @State private var receiver = CWReceiver.shared
     @Binding var recvSelection: TextSelection?
+    /// The callsign that is selected in the text, if it is one.
+    @Binding var selectedCall: String?
     /// Shows for a moment that the text was copied.
     @State private var isCopied = false
 
@@ -21,6 +24,11 @@ struct DecoderView : View {
         case .multiSelection(let ranges): !ranges.isEmpty
         default: false
         }
+    }
+
+    private func findCall() -> String? {
+        guard case .selection(let range) = recvSelection?.indices else { return nil }
+        return CWDecoder.callsign(selected: range, in: receiver.text)
     }
 
     var body : some View {
@@ -45,6 +53,13 @@ struct DecoderView : View {
                         // Moving the insertion point keeps the newest text in view.
                         recvSelection = TextSelection(insertionPoint: receiver.text.endIndex)
                     }
+                    .task(id: recvSelection) {
+                        // Not while it is still being dragged. A new selection cancels this.
+                        if hasSelection { try? await Task.sleep(for: .milliseconds(300)) }
+                        guard !Task.isCancelled else { return }
+                        selectedCall = findCall()
+                    }
+                    .help("Select a callsign to look it up on QRZ.")
                     .frame(maxWidth:.infinity, maxHeight: .infinity)
                     .padding(4)
                     .lineLimit(5)

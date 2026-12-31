@@ -57,7 +57,12 @@ struct QRZInfo : View {
         .minimumScaleFactor(0.7)
         .padding(4)
         .frame(width: 212, height: 212)
-        .border(.secondary, width: 0.5)
+        //.border(.secondary, width: 0.5)
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(.primary, lineWidth: 1)
+        }
+        .cornerRadius(6)
         // A new station cancels the search for the one before.
         .task(id: "\(station) \(QRZAccount.shared.logins) \(QRZAccount.shared.username)") { await look() }
     }

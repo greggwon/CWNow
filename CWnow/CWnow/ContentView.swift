@@ -18,22 +18,30 @@ struct ContentView: View {
 
     var body: some View {
         NavigationViewWrapper {
-            List {
-                ForEach(items) { item in
-                    FrequencyRow(item: item)
-                }
-                .onDelete(perform: deleteItems)
+            VStack(spacing:0) {
+                VStack(spacing:0) {
+                    HStack {
+                        ButtonBar(addItem: addItem)
+                    }
+                }.padding(4)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(.primary,lineWidth:2)
+                    }.frame(maxWidth:.infinity)
+                    .padding(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
+                List {
+                    ForEach(items) { item in
+                        FrequencyRow(item: item)
+                    }
+                    .onDelete(perform: deleteItems)
+                }.padding(4)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(.primary,lineWidth:2)
+                    }
+                    .padding(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-            .toolbar {
-                ToolbarItem {
-                    Button(action: addItem) {
-                        Label("Add Frequency", systemImage: "plus")
-                    }
-                    .help("Add an entry with the radio's frequency and mode and the TX messages.")
-                    .disabled(receiver.frequency == nil)
-                }
-            }
         }
     }
 
@@ -57,6 +65,8 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
     @State private var receiver = CWReceiver.shared
     @State private var recvSelection: TextSelection?
     @State private var lastTXStation: String = ""
+    /// Selected in the decoded text. While it is, `lastTXStation` does not follow whoever is heard.
+    @State private var selectedCall: String?
 
     var body: some View {
         NavigationSplitView {
@@ -66,13 +76,14 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
                 VStack(alignment: .leading, spacing:4) {
                     TXView(cntr: $receiver.contactNumber)
                         .padding(6)
-                        .background(Gradient(colors: [.red.opacity(0.2),.blue.opacity(0.05)]))
+                        .background(Gradient(colors: [.yellow.opacity(0.2),.blue.opacity(0.15)]))
                         .overlay {
                             RoundedRectangle(cornerRadius: 10)
                                 .stroke(.primary, lineWidth: 1)
                         }
-                    HStack {
-                        DecoderView(recvSelection: $recvSelection)
+                        .cornerRadius(6)
+                    HStack(spacing:2) {
+                        DecoderView(recvSelection: $recvSelection, selectedCall: $selectedCall)
                             .padding(6)
                             .cornerRadius(6)
                             .background(Gradient(colors: [.blue.opacity(0.3), .green.opacity(0.15)]))
@@ -80,6 +91,9 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
                         QRZInfo(station: $lastTXStation)
                             .onChange(of: receiver.answeringCall, initial: true) { _, call in
                                 // Stays until somebody else is heard.
+                                if let call, selectedCall == nil { lastTXStation = call }
+                            }
+                            .onChange(of: selectedCall) { _, call in
                                 if let call { lastTXStation = call }
                             }
                             .onChange(of: receiver.lastCalled) { _, called in
@@ -250,6 +264,7 @@ struct EditLogEntry : View {
     @State private var megahertz : String
     @State private var mode : RadioMode
     @State private var comment : String
+    @State private var details : ContactFields
 
     init(entry: LogItem) {
         self.entry = entry
@@ -258,6 +273,7 @@ struct EditLogEntry : View {
         _megahertz = State(initialValue: entry.frequency.megahertz)
         _mode = State(initialValue: entry.mode)
         _comment = State(initialValue: entry.comment)
+        _details = State(initialValue: ContactFields(entry))
     }
 
     var body : some View {
@@ -274,6 +290,7 @@ struct EditLogEntry : View {
                 }
                 TextField("Comment", text: $comment, axis: .vertical)
                     .lineLimit(3...10)
+                LabeledContent("Exchange") { ExchangeFields(details: $details) }
             }
             HStack {
                 if frequency == nil {
@@ -302,6 +319,11 @@ struct EditLogEntry : View {
 
     private func save() {
         guard let frequency else { return }
+        let before = ContactFields(entry)
+        // To be exported again then.
+        if (entry.callsign, entry.timestamp, entry.frequency, entry.mode) != (call, timestamp, frequency, mode) { entry.exported = nil }
+        details.store(in: entry)
+        if ContactFields(entry) != before { entry.exported = nil }
         entry.callsign = call
         entry.timestamp = timestamp
         entry.frequency = frequency
@@ -323,6 +345,7 @@ struct NewLogEntry : View {
     let timestamp : Date
     @State var comment : String
     @State private var megahertz = ""
+    @State private var details = ContactFields()
     @FocusState private var commentFocused: Bool
     var body: some View {
         VStack(alignment: .leading) {
@@ -343,6 +366,7 @@ struct NewLogEntry : View {
             TextField("Comment", text: $comment, axis: .vertical)
                 .lineLimit(2...8)
                 .focused($commentFocused)
+            ExchangeFields(details: $details)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -354,7 +378,10 @@ struct NewLogEntry : View {
         }
         .padding()
         .frame(width: 420)
-        .onAppear { commentFocused = true }
+        .onAppear {
+            commentFocused = true
+            details = ContactFields(text: comment)
+        }
     }
 
     private var call: String { callsign.trimmingCharacters(in: .whitespaces).uppercased() }
@@ -368,8 +395,10 @@ struct NewLogEntry : View {
 
     private func save() {
         guard let usedFrequency else { return }
-        modelContext.insert(LogItem(timestamp: timestamp, callsign: call, frequency: usedFrequency,
-                                    mode: mode, comment: comment))
+        let entry = LogItem(timestamp: timestamp, callsign: call, frequency: usedFrequency,
+                            mode: mode, comment: comment)
+        details.store(in: entry)
+        modelContext.insert(entry)
         try? modelContext.save()
         CWReceiver.shared.contactLogged()
         dismiss()
@@ -393,10 +422,6 @@ struct ConnectionStatus : View {
                 .lineLimit(1)
                 .help(detail)
             Spacer()
-            ListeningMenu()
-            SettingsLink { Image(systemName: "gearshape") }
-                .buttonStyle(.borderless)
-                .help("Choose the radio")
         }
         .padding(4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -501,6 +526,29 @@ struct ScheduledHere : View {
             }
         }
         .onAppear { store.loadSaved() }
+    }
+}
+
+/// The app's main actions, above the list of frequencies.
+struct ButtonBar : View {
+    let addItem: () -> Void
+    @State private var receiver = CWReceiver.shared
+    var body : some View {
+        HStack(spacing: 14) {
+            Button("Add Frequency", systemImage: "plus", action: addItem)
+                .help("Add an entry with the radio's frequency and mode and the TX messages.")
+                .disabled(receiver.frequency == nil)
+            ListeningMenu()
+            SpeechMenu()
+            Button("Check My Radio", systemImage: "stethoscope") { receiver.isCheckingRadio = true }
+                .help("Ask the radio what it is and how it is set")
+            Spacer()
+            SettingsLink { Label("Settings", systemImage: "gearshape") }
+                .help("Settings: choose the radio, your details and more")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .imageScale(.large)
     }
 }
 

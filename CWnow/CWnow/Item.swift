@@ -134,6 +134,16 @@ final class LogItem {
     /// In Hz.
     var frequency: Int64 = 0
     var comment: String = ""
+    var reportSent: String = ""
+    var reportReceived: String = ""
+    /// Sent with the report, such as a number or a state.
+    var exchangeSent: String = ""
+    var exchangeReceived: String = ""
+    var name: String = ""
+    /// The other station's, such as `SC`.
+    var state: String = ""
+    /// When it was last saved to a file for other programs. Nil if never, or if it was changed since.
+    var exported: Date?
     private var modeName: String = RadioMode.CWU.rawValue
     var mode: RadioMode {
         get { RadioMode(rawValue: modeName) ?? .CWU }
@@ -155,12 +165,28 @@ nonisolated enum Band {
     static func name(for frequency: Int64) -> String {
         bands.first { $0.kilohertz.contains(Double(frequency) / 1000) }?.name ?? ""
     }
+    
+    static func baseFreq(_ forBand : String ) -> String? {
+        if let b = bands.first(where: { $0.name == forBand}) {
+            return String(Int(b.kilohertz.lowerBound/1000))
+        }
+        return nil
+    }
 
     /// The band spelled out, such as `20 meters`, or an empty string.
     static func fullName(for frequency: Int64) -> String {
         let name = name(for: frequency)
         if name.hasSuffix("cm") { return name.dropLast(2) + " centimeters" }
         return name.isEmpty ? "" : name.dropLast() + " meters"
+    }
+    
+    static func freqRangeFor( _ forBand: String ) -> String? {
+        if let b = bands.first(where: { $0.name == forBand}) {
+            let low = b.kilohertz.lowerBound/1000
+            let high = b.kilohertz.upperBound/1000
+            return "\(low.formatted(.number.precision(.fractionLength(3)))) - \(high.formatted(.number.precision(.fractionLength(3))))"
+        }
+        return nil
     }
 
     /// The mode of the same kind that is customary at a frequency in Hz: the lower sideband up to 40 meters,

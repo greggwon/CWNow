@@ -31,6 +31,20 @@ public struct CWDecoder: Sendable {
 
     public static func isCallsign(_ word: String) -> Bool { CWLanguage.looksLikeCallsign(word) }
 
+    /// The callsign the user selected in a text, or part of: a double click stops at the slash in W1AW/4.
+    /// Small letters and `(?)` do not matter, as the user has chosen it. Nil if it is no callsign, or more than one word.
+    public static func callsign(selected range: Range<String.Index>, in text: String) -> String? {
+        // The text may have changed since.
+        guard !range.isEmpty, range.upperBound <= text.endIndex else { return nil }
+        let chosen = text[range]
+        guard let first = chosen.firstIndex(where: { !$0.isWhitespace }), let last = chosen.lastIndex(where: { !$0.isWhitespace }),
+              !chosen[first...last].contains(where: \.isWhitespace) else { return nil }
+        let start = text[..<first].lastIndex(where: \.isWhitespace).map(text.index(after:)) ?? text.startIndex
+        let end = text[last...].firstIndex(where: \.isWhitespace) ?? text.endIndex
+        let word = text[start..<end].uppercased().trimmingCharacters(in: .alphanumerics.inverted)
+        return isCallsign(word) ? word : nil
+    }
+
     /// The callsign a message to be sent gives as the sender's own: after DE, or the last in a CQ.
     public static func sender(of message: String) -> String? {
         let words = message.uppercased().split(whereSeparator: \.isWhitespace).map(String.init)
