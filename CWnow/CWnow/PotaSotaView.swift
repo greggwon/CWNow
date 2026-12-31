@@ -8,6 +8,7 @@
 import SwiftUI
 import SwiftData
 import FTX1Kit
+import MorseKit
 
 struct PotaSotaView : View {
     @State private var store = SpotStore.shared
@@ -43,6 +44,7 @@ struct SpotList : View {
     let problem: String?
     let now: Date
     @State private var receiver = CWReceiver.shared
+    @State private var finder = SignalFinder.shared
     @AppStorage("spots.nearestFirst") private var nearestFirst = false
     /// Such as `40m`. Empty for all.
     @AppStorage("spots.band") private var band = ""
@@ -65,6 +67,11 @@ struct SpotList : View {
                         ForEach(bands, id: \.self) { Text($0).tag($0) }
                     }
                     .fixedSize()
+                    findButton
+                }
+                if let progress = finder.progress {
+                    Text("Listening for \(progress.calls.joined(separator: ", ")) on \(progress.frequency.megahertz) MHz, \(progress.number) of \(progress.count)")
+                        .font(.caption)
                 }
                 HStack {
                     if let updated {
@@ -132,6 +139,20 @@ struct SpotList : View {
         }
     }
     
+    @ViewBuilder private var findButton: some View {
+        if finder.isSearching {
+            Button("Stop") { Task { await finder.stop(returning: true) } }
+                .help("Stops looking, and tunes the radio back to where it was.")
+        } else {
+            let here = receiver.frequency.map { Band.name(for: $0) } ?? "", count = SignalFinder.reachable(spots).count
+            Button("Find Signals", systemImage: "antenna.radiowaves.left.and.right") { finder.start(with: spots) }
+                .disabled(!receiver.isConnected || receiver.isSending || receiver.isWaiting || count == 0)
+                .help(!receiver.isConnected ? "Connect the radio first."
+                      : count == 0 ? "No stations are reported on the band the radio is on."
+                      : "Listens for each of the \(count) stations on \(here), up to 15 seconds each, and shows which can be heard. It does not transmit, and tunes back afterward.")
+        }
+    }
+
     private func freqForBand( _ bnd: String ) -> String? {
         return Band.baseFreq(bnd)
     }
@@ -210,6 +231,7 @@ struct SpotView : View {
                     .help(spot.comments)
             }
             Spacer()
+            HeardView(spot: spot, now: now)
             if let link = spot.link {
                 Link(destination: link) { Image(systemName: "safari") }
                     .help("Open the park's page on pota.app")
@@ -234,9 +256,56 @@ struct SpotView : View {
     private func tune() {
         let mode = Band.usualMode(like: .CWU, at: spot.frequency)?.radio ?? .cwU
         Task {
+            await SignalFinder.shared.stop(returning: false)
             await receiver.tune(to: spot.frequency, mode: mode)
             // As the Use button does: the messages stay until Set TX Prompts is pressed.
             if receiver.frequency == spot.frequency { receiver.event = .pota }
+        }
+    }
+}
+
+/// What Find Signals heard of a station.
+struct HeardView : View {
+    let spot: Spot
+    let now: Date
+    @State private var finder = SignalFinder.shared
+    var body : some View {
+        VStack(alignment: .leading) {
+            if finder.isListening(for: spot) {
+                ProgressView().controlSize(.small)
+            } else if let result = finder.result(for: spot) {
+                switch result.hearing {
+                case .station:
+                    Label(result.strength.map { "\(Int($0.rounded())) dB" } ?? "Heard", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                case .morse:
+                    Label("Some CW", systemImage: "waveform")
+                        .foregroundStyle(.orange)
+                case .nothing:
+                    Label("Quiet", systemImage: "minus.circle")
+                        .foregroundStyle(.secondary)
+                }
+                Text(age(of: result))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1)
+        .frame(width: 100, alignment: .leading)
+        .help(explanation)
+    }
+
+    private func age(of result: SignalFinder.Result) -> String {
+        let minutes = Int(now.timeIntervalSince(result.date) / 60)
+        return minutes < 1 ? "just now" : "\(minutes) min ago"
+    }
+
+    private var explanation: String {
+        guard let result = finder.result(for: spot) else { return "" }
+        switch result.hearing {
+        case .station: return "The callsign \(spot.call) was heard here: \(result.text)"
+        case .morse: return "Morse code was heard here, but not the callsign \(spot.call): \(result.text)"
+        case .nothing: return "Nothing was heard here in 15 seconds. The station may have been listening."
         }
     }
 }

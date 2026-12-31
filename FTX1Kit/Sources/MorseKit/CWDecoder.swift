@@ -188,12 +188,16 @@ public struct CWDecoder: Sendable {
 
     /// Noise and passing fragments make a stray word or two; a contact soon makes more, or a callsign.
     private func isWorthReading(_ text: String, from station: Int) -> Bool {
+        Self.isWorthReading(text, isTrusted: trusted.contains(station))
+    }
+
+    static func isWorthReading(_ text: String, isTrusted: Bool = false) -> Bool {
         let all = text.split(whereSeparator: \.isWhitespace)
         // Weak stations may be doubtful throughout, but noise does not go on for long.
         if all.count(where: { $0.count > 1 }) >= 4 { return true }
         let words = all.filter { !$0.contains(where: \.isLowercase) }
             .map { CWLanguage.withoutDoubt(String($0)) }
-        if trusted.contains(station) { return !words.isEmpty }
+        if isTrusted { return !words.isEmpty }
         return words.count { $0.count > 1 } >= 3
             || words.contains { ["CQ", "73", "5NN", "599", "QRZ?", "TNX"].contains($0) || CWLanguage.looksLikeCallsign($0) }
     }

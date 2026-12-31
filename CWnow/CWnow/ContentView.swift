@@ -91,7 +91,7 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
                         QRZInfo(station: $lastTXStation)
                             .onChange(of: receiver.answeringCall, initial: true) { _, call in
                                 // Stays until somebody else is heard.
-                                if let call, selectedCall == nil { lastTXStation = call }
+                                if let call, selectedCall == nil, !SignalFinder.shared.isSearching { lastTXStation = call }
                             }
                             .onChange(of: selectedCall) { _, call in
                                 if let call { lastTXStation = call }

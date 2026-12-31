@@ -628,6 +628,7 @@ final class CWReceiver {
                 forgetWhoSent()
             }
             frequency = hertz
+            heardHere = []
             lastSpeed = nil
             retuned.isOn.store(true, ordering: .relaxed)
             if let newMode { mode = newMode }
@@ -689,11 +690,24 @@ final class CWReceiver {
         }
     }
 
+    /// Ends a search for signals before sending. Returns false if the radio is no longer where it was when Send was pressed,
+    /// or if something else is being sent by now.
+    private func endSearch() async -> Bool {
+        guard SignalFinder.shared.isSearching else { return true }
+        let there = frequency
+        await SignalFinder.shared.stop(returning: false)
+        guard frequency == there else {
+            sendError = "The radio was just being tuned to another station. Check the frequency and press Send again."
+            return false
+        }
+        return isConnected && !isSending && !isWaiting
+    }
+
     /// Sends a message, once it is our turn. Returns true if all of it was sent.
     ///
     /// Fields such as `<call>` are filled in first. If the radio is not in a CW mode, it is changed to one.
     func send(_ template: String) async -> Bool {
-        guard isConnected, !isSending, !isWaiting else { return false }
+        guard isConnected, !isSending, !isWaiting, await endSearch() else { return false }
         sendError = nil
         // For whoever was shown when Send was pressed, even if somebody else sends meanwhile.
         let station = answering, call = Self.call(of: station?.heard), number = MessageFields.number(contactNumber)
@@ -713,7 +727,7 @@ final class CWReceiver {
     /// - Parameter next: takes the words that are ready, or returns nil if there are none. It is asked again
     ///   each time some have been sent, and the radio returns to receive once it has no more.
     func sendTyped(next: @escaping () -> String?) async -> Bool {
-        guard isConnected, !isSending, !isWaiting, let radio else { return false }
+        guard isConnected, !isSending, !isWaiting, await endSearch(), let radio else { return false }
         sendError = nil
         let outgoing = { () -> Outgoing? in
             guard let template = next() else { return nil }
@@ -1178,7 +1192,19 @@ final class CWReceiver {
         }
     }
 
+    /// Everybody heard since the radio was tuned here, also those cleared from the rows.
+    private(set) var heardHere: [PileupDecoder.Station] = []
+    /// How far the station sending right now stands above the noise, in dB. Nil if nobody is.
+    var signalNow: Double? {
+        keying.station.load(ordering: .relaxed) < 0 ? nil : Double(keying.signalToNoise.load(ordering: .relaxed)) / 10
+    }
+    /// Adds a line to the log that is kept with the recordings.
+    func note(_ line: String) { recorder?.note(line) }
+    /// Shows a reason again that tuning back has removed.
+    func keepTuneError(_ reason: String) { tuneError = reason }
+
     private func show(_ latest: [PileupDecoder.Station]) {
+        heardHere = latest
         board.update(latest)
         for station in latest where station.text.count != textLengths[station.id] ?? 0 {
             if station.text.count > textLengths[station.id] ?? 0 { lastActive[station.id] = Date() }
@@ -1207,12 +1233,14 @@ final class CWReceiver {
                 turns = nil
             }
         }
-        Speaker.shared.hear(finished)
+        // What passes by during a search is neither read aloud nor part of a contact.
+        let isSearching = SignalFinder.shared.isSearching
+        if !isSearching { Speaker.shared.hear(finished) }
         // Final text comes well after it was sent; the rest shows what was on the screen meanwhile.
         if !finished.isEmpty { recorder?.note("RX FINAL \(finished)") }
         if !latest.isEmpty { recorder?.note("RX SHOWN \(latest)") }
         tentative = latest
-        if !sent.isEmpty {
+        if !sent.isEmpty, !isSearching {
             sent[sent.count - 1].received += finished
             sent[sent.count - 1].tentative = latest
         }
