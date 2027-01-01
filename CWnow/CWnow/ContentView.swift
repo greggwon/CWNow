@@ -39,7 +39,7 @@ struct ContentView: View {
                         RoundedRectangle(cornerRadius: 6)
                             .stroke(.primary,lineWidth:2)
                     }
-                    .padding(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
+                    .padding(EdgeInsets(top: 0, leading: 4, bottom: 14, trailing: 4))
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         }
@@ -63,94 +63,14 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
     @Environment(\.modelContext) private var modelContext
 //    @State var toSend: String = ""
     @State private var receiver = CWReceiver.shared
-    @State private var recvSelection: TextSelection?
-    @State private var lastTXStation: String = ""
-    /// Selected in the decoded text. While it is, `lastTXStation` does not follow whoever is heard.
-    @State private var selectedCall: String?
-
+    @State private var selectedSite : SOTASite?
     var body: some View {
         NavigationSplitView {
             content()
         } detail: {
             TabView {
-                VStack(alignment: .leading, spacing:4) {
-                    TXView(cntr: $receiver.contactNumber)
-                        .padding(6)
-                        .background(Gradient(colors: [.yellow.opacity(0.2),.blue.opacity(0.15)]))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(.primary, lineWidth: 1)
-                        }
-                        .cornerRadius(6)
-                    HStack(spacing:2) {
-                        DecoderView(recvSelection: $recvSelection, selectedCall: $selectedCall)
-                            .padding(6)
-                            .cornerRadius(6)
-                            .background(Gradient(colors: [.blue.opacity(0.3), .green.opacity(0.15)]))
-                            .cornerRadius(6)
-                        QRZInfo(station: $lastTXStation)
-                            .onChange(of: receiver.answeringCall, initial: true) { _, call in
-                                // Stays until somebody else is heard.
-                                if let call, selectedCall == nil, !SignalFinder.shared.isSearching { lastTXStation = call }
-                            }
-                            .onChange(of: selectedCall) { _, call in
-                                if let call { lastTXStation = call }
-                            }
-                            .onChange(of: receiver.lastCalled) { _, called in
-                                // Also one whose callsign was typed because it was not recognised.
-                                if let called { lastTXStation = called.call }
-                            }
-                            .onChange(of: receiver.clearing) { _, cleared in
-                                guard let cleared, cleared.call == nil || cleared.call == lastTXStation else { return }
-                                lastTXStation = receiver.answeringCall ?? ""
-                            }
-                    }
-                    LastContactView(lastTXStation: $lastTXStation)
-                    FilterWidth()
-                    ScheduledHere()
-                    ReceiverView()
-                        .overlay {
-                            RoundedRectangle(cornerRadius:6)
-                                .stroke(.primary, lineWidth:1)
-                        }
-                    if let audit = receiver.transmitAudit { TransmitSetup(audit: audit) }
-                    VStack {
-                        if let reading = receiver.transmitReading {
-                            HStack {
-                                Text("Last TX:")
-                                Text("UTC: ")
-                                    .foregroundColor(.accentColor)
-                                Text("\(receiver.transmitDate.logTime)")
-                                Text("Peak PWR: ")
-                                    .foregroundColor(.accentColor)
-                                Text("\(Int(reading.power * 100))%")
-                                Text("SWR:")
-                                    .foregroundColor(.accentColor)
-                                Text("\(Int(reading.swr * 100))% of full scale")
-                                Text( reading.isHighSWR ? "  HIGH SWR" : "")
-                                    .foregroundStyle(reading.isHighSWR ? .red : .secondary)
-                            }
-                            .font(.caption)
-                            .monospacedDigit()
-
-                       }
-                        if let error = receiver.recordingError {
-                            Text("Not recording: \(error)")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                        if let error = receiver.tuneError {
-                            Text("Not tuned: \(error)")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                        if let error = receiver.sendError {
-                            Text("Not sent: \(error)")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        }
-                    }
-                }.padding(4)
+                QSOsView()
+                    .padding(4)
                     .frame(maxHeight:.infinity)
                     .tabItem {
                         Text("QSOs")
@@ -172,9 +92,15 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
                 VStack {
                     PotaSotaView()
                 }.tabItem {
-                    Text("POTA SOTA")
+                    Text("POTA")
                 }
-                .tag("POTASOTA")
+                .tag("POTA")
+                VStack {
+                    SOTASelectionView()
+                }.tabItem {
+                    Text("SOTA")
+                }
+                .tag("SOTA")
             }
         }
         // Out here, so that receiving goes on whichever tab is showing.
@@ -192,6 +118,95 @@ fileprivate struct NavigationViewWrapper<Content: View>: View {
             Button("Cancel", role: .cancel) {}
         } message: { warning in
             Text("On \(warning.band), \(warning.usual.rawValue) is customary. The radio is in \(warning.mode.rawValue).")
+        }
+    }
+}
+
+/// The QSOs tab. Apart from the window, so that the compiler can tell what is wrong when something in either is.
+fileprivate struct QSOsView: View {
+    @State private var receiver = CWReceiver.shared
+    @State private var recvSelection: TextSelection?
+    @State private var lastTXStation: String = ""
+    /// Selected in the decoded text. While it is, `lastTXStation` does not follow whoever is heard.
+    @State private var selectedCall: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing:4) {
+            TXView(cntr: $receiver.contactNumber)
+                .padding(6)
+                .background(Gradient(colors: [.yellow.opacity(0.2),.blue.opacity(0.15)]))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(.primary, lineWidth: 1)
+                }
+                .cornerRadius(6)
+            HStack(spacing:2) {
+                DecoderView(recvSelection: $recvSelection, selectedCall: $selectedCall)
+                    .padding(6)
+                    .cornerRadius(6)
+                    .background(Gradient(colors: [.blue.opacity(0.3), .green.opacity(0.15)]))
+                    .cornerRadius(6)
+                QRZInfo(station: $lastTXStation)
+                    .onChange(of: receiver.answeringCall, initial: true) { _, call in
+                        // Stays until somebody else is heard.
+                        if let call, selectedCall == nil, !SignalFinder.shared.isSearching { lastTXStation = call }
+                    }
+                    .onChange(of: selectedCall) { _, call in
+                        if let call { lastTXStation = call }
+                    }
+                    .onChange(of: receiver.lastCalled) { _, called in
+                        // Also one whose callsign was typed because it was not recognised.
+                        if let called { lastTXStation = called.call }
+                    }
+                    .onChange(of: receiver.clearing) { _, cleared in
+                        guard let cleared, cleared.call == nil || cleared.call == lastTXStation else { return }
+                        lastTXStation = receiver.answeringCall ?? ""
+                    }
+            }
+            LastContactView(lastTXStation: $lastTXStation)
+            FilterWidth()
+            ScheduledHere()
+            ReceiverView()
+                .overlay {
+                    RoundedRectangle(cornerRadius:6)
+                        .stroke(.primary, lineWidth:1)
+                }
+            if let audit = receiver.transmitAudit { TransmitSetup(audit: audit) }
+            VStack {
+                if let reading = receiver.transmitReading {
+                    HStack {
+                        Text("Last TX:")
+                        Text("UTC: ")
+                            .foregroundColor(.accentColor)
+                        Text("\(receiver.transmitDate.logTime)")
+                        Text("Peak PWR: ")
+                            .foregroundColor(.accentColor)
+                        Text("\(Int(reading.power * 100))%")
+                        Text("SWR:")
+                            .foregroundColor(.accentColor)
+                        Text("\(Int(reading.swr * 100))% of full scale")
+                        Text( reading.isHighSWR ? "  HIGH SWR" : "")
+                            .foregroundStyle(reading.isHighSWR ? .red : .secondary)
+                    }
+                    .font(.caption)
+                    .monospacedDigit()
+
+               }
+                if let error = receiver.recordingError {
+                    Text("Not recording: \(error)")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                if let error = receiver.tuneError {
+                    Text("Not tuned: \(error)")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                if let error = receiver.sendError {
+                    Text("Not sent: \(error)")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
         }
     }
 }

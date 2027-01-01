@@ -341,6 +341,10 @@ public struct PileupDecoder: Sendable {
     private static let longestAverage = 12
     /// Seconds of silence that end an over.
     private static let overPause = 5.0
+    /// Seconds after which a silent station is forgotten. Whoever comes back on its tone later is somebody new, so this
+    /// must outlast what the other has to say in a chat. Everybody must sign within ten minutes. But with many stations about, the old ones must make room.
+    private static let longMemory = 600.0, shortMemory = 90.0
+    private static let fewStations = 4
 
     public init(sampleRate: Double, pitch: Double, searchWidth: Double = 250, maxStations: Int = 8) {
         bank = ToneBank(sampleRate: sampleRate, pitch: pitch, searchWidth: searchWidth, tapered: true)
@@ -621,6 +625,8 @@ public struct PileupDecoder: Sendable {
             channels[index].amplitude = amplitude(channels[index].band)
             channels[index].loudness = max(0.994 * channels[index].loudness, channels[index].amplitude)
         }
+        let isCrowded = channels.reduce(0) { $0 + $1.voices.count(where: \.isWorthShowing) } > Self.fewStations
+        let memory = isCrowded ? Self.shortMemory : Self.longMemory
         for index in channels.indices {
             for voice in channels[index].voices.indices
             where Double(bank.hops - channels[index].voices[voice].lastHeard) * bank.hopSeconds >= Self.overPause {
@@ -628,7 +634,7 @@ public struct PileupDecoder: Sendable {
             }
             channels[index].voices.removeAll { voice in
                 let silence = Double(bank.hops - voice.lastHeard) * bank.hopSeconds
-                return silence > (voice.isWorthShowing ? 90 : 10)
+                return silence > (voice.isWorthShowing ? memory : 10)
             }
         }
         // While the radio is being tuned, a signal between two tones may be taken for two stations. But two that

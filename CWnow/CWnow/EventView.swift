@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import CoreLocation
 
 enum CWEvent : String {
     /// No event: the user's own messages.
@@ -172,13 +173,15 @@ struct TESTEvent : View {
 }
 struct POTAEvent : View {
     var body : some View {
-        VStack {
+        HStack {
             LinkView(name: "Parks on the Air", link: "https://parksontheair.com")
             LinkView(name: "SPOTS", link: "https://pota.app")
-            
+            LinkView(name: "Summits On the Air", link: "https://sotawatch.sota.org.uk/en/")
         }
     }
 }
+
+
 
 struct LinkView : View {
     var name : String

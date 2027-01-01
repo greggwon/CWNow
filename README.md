@@ -80,7 +80,7 @@ If you have a message in the radio's **keyer memory 3**, move it to another memo
 
 1. Connect the radio by USB, turn it on and choose a CW mode.
 2. Open `CWnow/CWnow.xcodeproj` in Xcode and press Run.
-3. Allow microphone access when macOS asks. That is how the app gets the radio's receive audio.
+3. Allow microphone access when macOS asks. Your radio's audio reaches the Mac as a microphone, so macOS shows the microphone indicator while CWnow listens to it. The Mac's own microphone is used only if you choose it.
 4. The status line shows the frequency once it is connected.
 
 The app finds the FTX-1's ports by itself. See [radios/yaesu.md](radios/yaesu.md#ftx-1) for the radio's settings.

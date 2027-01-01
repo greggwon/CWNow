@@ -187,6 +187,16 @@ import Testing
         #expect(decoder.stations.count == 1)
     }
 
+    /// KB4T listened for two minutes to somebody on another tone, and was taken for somebody new after that.
+    @Test func remembersWhoListens() {
+        var random = Noise(state: 3)
+        let pause = (0..<Int(120 * rate)).map { _ in 0.03 * Float(random.gaussian()) }
+        let decoder = decode(audio(Self.first, wpm: 25) + pause + audio("= OK STEVE FB ES UR RIGHT THE BUG", wpm: 25, pitch: 649, seed: 2)).decoder
+        #expect(decoder.stations.count == 1)
+        #expect(decoder.stations.first?.callsign == "W7XRF")
+        #expect(decoder.stations.first?.text.contains("STEVE FB") == true)
+    }
+
     @Test func findsPartner() {
         #expect(PileupDecoder.partner(of: "W7RF", in: "MI K W0VTT DE W7RF K") == "W0VTT")
         #expect(PileupDecoder.partner(of: "W1AW", in: "CQ CQ DE W1AW K") == nil)
